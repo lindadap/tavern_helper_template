@@ -13,23 +13,19 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  'archive-member': [name: string];
-  'recall-member': [name: string];
+  'open-dispatch': [mode: 'out' | 'recall'];
 }>();
 
 const expanded = ref(false);
 const activeTab = ref<'active' | 'archive'>('active');
-const confirmingArchive = ref<string | null>(null);
 
 const activeEntries = computed(() => Object.entries(props.roster));
 const archiveEntries = computed<[string, ArchivedRosterMember][]>(() => Object.entries(props.archive));
 const activeCount = computed(() => activeEntries.value.length);
 const archiveCount = computed(() => archiveEntries.value.length);
-const isParkFull = computed(() => activeCount.value >= ROSTER_SOFT_CAP);
 
 function toggleExpand() {
   expanded.value = !expanded.value;
-  confirmingArchive.value = null;
 }
 
 function firstChar(name: string): string {
@@ -42,21 +38,6 @@ function emblemStyle(colorName: string) {
   return {
     '--emblem-color': hex,
   };
-}
-
-function requestArchive(name: string) {
-  if (props.busy || !props.canEdit) return;
-  confirmingArchive.value = name;
-}
-
-function confirmArchive(name: string) {
-  confirmingArchive.value = null;
-  emit('archive-member', name);
-}
-
-function requestRecall(name: string) {
-  if (props.busy || !props.canEdit || isParkFull.value) return;
-  emit('recall-member', name);
 }
 </script>
 
@@ -89,7 +70,18 @@ function requestRecall(name: string) {
     </button>
 
     <div v-if="expanded" class="roster-body">
-      <p class="cap-note">园区在园上限 {{ ROSTER_SOFT_CAP }} 人（仅收录变量名册中的异种娘，不含主角与吕青青）</p>
+      <div class="cap-row">
+        <p class="cap-note">在园上限 {{ ROSTER_SOFT_CAP }} 人（不含主角与吕青青），可在 3F 老板办公室外派或收回</p>
+        <button
+          v-if="canEdit"
+          type="button"
+          class="op-btn op-dispatch"
+          :disabled="busy"
+          @click="emit('open-dispatch', activeTab === 'archive' ? 'recall' : 'out')"
+        >
+          指派管理
+        </button>
+      </div>
 
       <div v-if="archiveCount > 0" class="roster-tabs" role="tablist">
         <button
@@ -110,7 +102,7 @@ function requestRecall(name: string) {
           :aria-selected="activeTab === 'archive'"
           @click="activeTab = 'archive'"
         >
-          已外派 · 可召回 ({{ archiveCount }})
+          已外派 · 城市在岗 ({{ archiveCount }})
         </button>
       </div>
 
@@ -136,15 +128,18 @@ function requestRecall(name: string) {
                 <strong class="member-name">{{ name }}</strong>
                 <span class="meta-chip">{{ member.种族 }}</span>
                 <span class="meta-chip chip-loc">{{ member.位置 }}</span>
+                <span v-if="member.当前职业" class="meta-chip chip-job">{{ member.当前职业 }}</span>
               </div>
 
-              <div v-if="canEdit" class="member-ops">
-                <template v-if="confirmingArchive === name">
-                  <button type="button" class="op-btn op-confirm" :disabled="busy" @click="confirmArchive(name)">确认外派</button>
-                  <button type="button" class="op-btn" @click="confirmingArchive = null">取消</button>
-                </template>
-                <button v-else type="button" class="op-btn" :disabled="busy" @click="requestArchive(name)">外派归档</button>
-              </div>
+              <button
+                v-if="canEdit"
+                type="button"
+                class="op-btn"
+                :disabled="busy"
+                @click="emit('open-dispatch', 'out')"
+              >
+                去外派
+              </button>
             </div>
 
             <p class="member-brief">{{ member.简介 }}</p>
@@ -186,16 +181,19 @@ function requestRecall(name: string) {
               <div class="name-row">
                 <strong class="member-name">{{ name }}</strong>
                 <span class="meta-chip">{{ member.种族 }}</span>
-                <span class="meta-chip">第{{ member.archivedDay }}天外派</span>
+                <span class="meta-chip chip-job">{{ member.当前职业 }}</span>
+                <span class="meta-chip chip-loc">{{ member.工作地点 }}</span>
+                <span class="meta-chip">{{ member.岗位适配度 }}</span>
               </div>
 
               <button
+                v-if="canEdit"
                 type="button"
                 class="op-btn op-recall"
-                :disabled="busy || !canEdit || isParkFull"
-                @click="requestRecall(name)"
+                :disabled="busy"
+                @click="emit('open-dispatch', 'recall')"
               >
-                {{ isParkFull ? '在园已满' : '召回园区' }}
+                收回园区
               </button>
             </div>
 
@@ -326,11 +324,19 @@ function requestRecall(name: string) {
   gap: 8px;
 }
 
+.cap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .cap-note {
   margin: 0;
   font-size: 11px;
   color: var(--c-text-muted);
   padding: 0 2px;
+  line-height: 1.4;
 }
 
 .roster-tabs {
@@ -458,14 +464,14 @@ function requestRecall(name: string) {
   border-color: color-mix(in srgb, var(--c-accent) 45%, var(--c-border-glass));
 }
 
-.member-ops {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.chip-job {
+  color: var(--c-text-primary);
+  background: color-mix(in srgb, var(--c-primary) 16%, var(--c-surface));
+  border-color: color-mix(in srgb, var(--c-primary) 42%, var(--c-border-glass));
 }
 
 .op-btn {
-  padding: 3px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid var(--c-border-glass);
   background: var(--c-surface-strong);
@@ -486,7 +492,7 @@ function requestRecall(name: string) {
   cursor: not-allowed;
 }
 
-.op-confirm,
+.op-dispatch,
 .op-recall {
   background: linear-gradient(100deg, var(--c-primary), var(--c-stage));
   border-color: transparent;

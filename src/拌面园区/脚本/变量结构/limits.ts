@@ -1,12 +1,15 @@
 import {
   BATTLE_IDLE_SHUTOFF_TURNS,
+  isCityLocation,
   normalizeLocation,
+  normalizeMapLocation,
   obedienceStageOf,
   pickLvqingqingLocation,
   pickNpcLocation,
   stageOf,
   TIME_SLOTS,
   trustStageOf,
+  type OutpostDelta,
   type TimeSlot,
 } from '../../schema';
 
@@ -18,6 +21,10 @@ export interface PostUpdateContext {
   lastAiMessage?: string;
   lastUserMessage?: string;
   rng?: () => number;
+}
+
+export interface PostUpdateResult {
+  outpostChanges: Record<string, OutpostDelta>;
 }
 
 function asTimeSlot(raw: unknown): TimeSlot {
@@ -39,17 +46,19 @@ export function hasCombatSignal(lastAiMessage = '', lastUserMessage = ''): boole
  * Pure post-update hook executed after each MVU variable update:
  * 1. Enforces Lvqingqing shaping clamp [-5, +7] and recomputes stage.
  * 2. Clamps roster obedience/trust and recomputes derived stages.
- * 3. Runs 3-turn idle battle auto-shutoff fuse when D20 combat stops firing.
- * 4. Automatically rolls off-screen/new-day park locations at noon, dusk, or day change
- *    (keeping Lvqingqing able to enter 老板办公室/老板卧室, NPCs restricted to common areas,
- *    and newcomers in 调教室 untouched until explicitly moved out).
+ * 3. Extracts and clears transient `外勤变更` patches so background script merges them into chat archive.
+ * 4. Runs 3-turn idle battle auto-shutoff fuse when D20 combat stops firing.
+ * 5. Automatically rolls off-screen/new-day park locations at noon, dusk, or day change
+ *    (respecting city companions, keeping Lvqingqing able to enter 老板办公室/老板卧室,
+ *    restricting NPCs to park common rooms, and never auto-moving newcomers out of 调教室).
  */
 export function applyPostUpdateRules(
   nextStat: Record<string, any> | undefined,
   prevStat: Record<string, any> | undefined,
   ctx: PostUpdateContext = {},
-) {
-  if (!nextStat || typeof nextStat !== 'object') return;
+): PostUpdateResult {
+  const outpostChanges: Record<string, OutpostDelta> = {};
+  if (!nextStat || typeof nextStat !== 'object') return { outpostChanges };
   const rng = ctx.rng ?? Math.random;
 
   // 1. Lvqingqing shaping clamp & stage derivation
@@ -62,7 +71,7 @@ export function applyPostUpdateRules(
       heroine.$阶段 = stageOf(heroine.塑形度, heroine.爱恋确认 === true);
     }
     if (typeof heroine.位置 === 'string') {
-      heroine.位置 = normalizeLocation(heroine.位置);
+      heroine.位置 = normalizeMapLocation(heroine.位置);
     }
   }
 
@@ -86,13 +95,38 @@ export function applyPostUpdateRules(
     }
   }
 
-  // 3. System fields normalization & 3-turn idle battle auto-shutoff fuse
+  // 3. Extract transient outpost updates and clear from stat_data (0 token when idle)
+  const rawOutpost = nextStat.外勤变更 as Record<string, Record<string, any>> | undefined;
+  if (rawOutpost && typeof rawOutpost === 'object') {
+    for (const [rawName, patch] of Object.entries(rawOutpost)) {
+      const name = rawName.trim();
+      if (!name || !patch || typeof patch !== 'object') continue;
+      const entry: OutpostDelta = {};
+      if (patch.好感度 !== undefined && Number.isFinite(Number(patch.好感度))) {
+        entry.好感度 = Math.max(0, Math.min(100, Math.round(Number(patch.好感度))));
+      }
+      if (patch.服从度 !== undefined && Number.isFinite(Number(patch.服从度))) {
+        entry.服从度 = Math.max(0, Math.min(100, Math.round(Number(patch.服从度))));
+      }
+      if (typeof patch.简介 === 'string' && patch.简介.trim()) {
+        entry.简介 = patch.简介.trim();
+      }
+      if (entry.好感度 !== undefined || entry.服从度 !== undefined || entry.简介 !== undefined) {
+        outpostChanges[name] = entry;
+      }
+    }
+  }
+  if ('外勤变更' in nextStat) {
+    delete nextStat.外勤变更;
+  }
+
+  // 4. System fields normalization & 3-turn idle battle auto-shutoff fuse
   const sys = nextStat.系统;
   const prevSys = prevStat?.系统;
-  if (!sys || typeof sys !== 'object') return;
+  if (!sys || typeof sys !== 'object') return { outpostChanges };
 
   if (typeof sys.玩家位置 === 'string') {
-    sys.玩家位置 = normalizeLocation(sys.玩家位置);
+    sys.玩家位置 = normalizeMapLocation(sys.玩家位置);
   }
   const nextSlot = asTimeSlot(sys.时段);
   sys.时段 = nextSlot;
@@ -118,7 +152,7 @@ export function applyPostUpdateRules(
     }
   }
 
-  // 4. Automatic location scheduler on day advance or entering 中午 / 黄昏
+  // 5. Automatic location scheduler on day advance or entering 中午 / 黄昏
   const prevDay = Number(prevSys?.天数);
   const nextDay = Number(sys.天数);
   const dayAdvanced = Number.isFinite(prevDay) && Number.isFinite(nextDay) && nextDay > prevDay;
@@ -128,21 +162,25 @@ export function applyPostUpdateRules(
   if (!isInBattle && (dayAdvanced || enteredShiftSlot)) {
     const playerLoc = typeof sys.玩家位置 === 'string' ? sys.玩家位置 : '';
 
-    // Lvqingqing auto-schedule (respect explicit AI move in this turn, active 调教室 scene, or same-room active dialogue)
+    // Lvqingqing auto-schedule (respect explicit AI move, active 调教室 scene, or same-location active companionship)
     if (heroine && typeof heroine === 'object') {
-      const prevLqqLoc = typeof prevHeroine?.位置 === 'string' ? normalizeLocation(prevHeroine.位置) : undefined;
-      const currLqqLoc = typeof heroine.位置 === 'string' ? normalizeLocation(heroine.位置) : '训练场/斗兽场';
+      const prevLqqLoc = typeof prevHeroine?.位置 === 'string' ? normalizeMapLocation(prevHeroine.位置) : undefined;
+      const currLqqLoc = typeof heroine.位置 === 'string' ? normalizeMapLocation(heroine.位置) : '训练场/斗兽场';
       const aiMovedHeroine = prevLqqLoc !== undefined && prevLqqLoc !== currLqqLoc;
       const activelyWithPlayer = !dayAdvanced && heroine.在场 === true && currLqqLoc === playerLoc;
+      const accompanyingInCity = !dayAdvanced && isCityLocation(currLqqLoc) && currLqqLoc === playerLoc;
       const inTrainingRoom = !dayAdvanced && currLqqLoc === '调教室';
 
-      if (!aiMovedHeroine && !activelyWithPlayer && !inTrainingRoom) {
-        const stage = typeof heroine.$阶段 === 'string' ? heroine.$阶段 : stageOf(Number(heroine.塑形度) || 0, heroine.爱恋确认 === true);
+      if (!aiMovedHeroine && !activelyWithPlayer && !accompanyingInCity && !inTrainingRoom) {
+        const stage =
+          typeof heroine.$阶段 === 'string'
+            ? heroine.$阶段
+            : stageOf(Number(heroine.塑形度) || 0, heroine.爱恋确认 === true);
         heroine.位置 = pickLvqingqingLocation(stage, nextSlot, rng);
       }
     }
 
-    // Roster NPC auto-schedule (never auto-leaves 调教室; never enters 老板办公室/老板卧室)
+    // Roster NPC auto-schedule (never auto-leaves 调教室; never enters 老板办公室/老板卧室; stays inside park)
     if (roster && typeof roster === 'object') {
       for (const [name, member] of Object.entries(roster)) {
         if (!member || typeof member !== 'object') continue;
@@ -160,4 +198,6 @@ export function applyPostUpdateRules(
       }
     }
   }
+
+  return { outpostChanges };
 }

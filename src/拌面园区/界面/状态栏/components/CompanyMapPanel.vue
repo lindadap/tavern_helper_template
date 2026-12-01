@@ -1,14 +1,28 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { DEFAULT_LOCATION, isCompanyLocation, type CompanyLocation } from '../../../schema';
+import {
+  DEFAULT_LOCATION,
+  isCityLocation,
+  isCompanyLocation,
+  type CompanyLocation,
+  type MapLocation,
+  type RosterMember,
+} from '../../../schema';
 import { COMPANY_FLOORS, COMPANY_ROOM_MAP, type MapOccupant, type RoomIconKey } from '../map-data';
 import { createOpponentPreview, type ArenaOpponentPreview } from '../arena-battle';
 import type { RolledHeteromorph } from '../../../heteromorph-pool';
+import type { RosterArchiveMap } from '../roster-archive';
+import type { DispatchAssignment } from '../dispatch';
+import DispatchDialog from './DispatchDialog.vue';
+import CityMapView from './CityMapView.vue';
 
 const props = defineProps<{
-  playerLocation: CompanyLocation;
+  day: number;
+  playerLocation: MapLocation;
+  heroineLocation: MapLocation;
   occupants: MapOccupant[];
-  rosterNames: string[];
+  roster: Record<string, RosterMember>;
+  archive: RosterArchiveMap;
   busy: boolean;
   notice: string;
   canEdit: boolean;
@@ -17,12 +31,16 @@ const props = defineProps<{
 const emit = defineEmits<{
   'move-player': [location: CompanyLocation];
   'start-battle': [payload: { fighterInput: string; opponent: RolledHeteromorph }];
+  'dispatch-out': [payload: { assignments: DispatchAssignment[]; note: string }];
+  'dispatch-recall': [payload: { names: string[]; note: string }];
+  'city-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
 }>();
 
 function resolveInitialSelected(loc: string): CompanyLocation {
   return isCompanyLocation(loc) ? loc : DEFAULT_LOCATION;
 }
 
+const mapView = ref<'park' | 'city'>(isCityLocation(props.playerLocation) ? 'city' : 'park');
 const selectedId = ref<CompanyLocation>(resolveInitialSelected(props.playerLocation));
 
 watch(
@@ -30,6 +48,8 @@ watch(
   next => {
     if (isCompanyLocation(next)) {
       selectedId.value = next;
+    } else if (isCityLocation(next)) {
+      mapView.value = 'city';
     }
   },
 );
@@ -37,6 +57,7 @@ watch(
 const occupantsByRoom = computed(() => {
   const map: Record<string, MapOccupant[]> = {};
   for (const occ of props.occupants) {
+    if (!isCompanyLocation(occ.location)) continue;
     const key = occ.location;
     if (!map[key]) map[key] = [];
     map[key].push(occ);
@@ -47,12 +68,16 @@ const occupantsByRoom = computed(() => {
 const selectedRoom = computed(() => COMPANY_ROOM_MAP[selectedId.value]);
 const selectedOccupants = computed(() => occupantsByRoom.value[selectedId.value] ?? []);
 const playerAtSelected = computed(() => props.playerLocation === selectedId.value);
+const playerInCity = computed(() => isCityLocation(props.playerLocation));
 const isArenaSelected = computed(() => selectedId.value === '训练场/斗兽场');
+const isOfficeSelected = computed(() => selectedId.value === '老板办公室');
+const dispatchedCount = computed(() => Object.keys(props.archive).length);
 
 const battleDialog = ref<HTMLDialogElement>();
+const dispatchDialogRef = ref<InstanceType<typeof DispatchDialog>>();
 const fighterInput = ref('');
 const opponentPreview = ref<ArenaOpponentPreview>(createOpponentPreview());
-const fighterCandidates = computed(() => ['吕青青', ...props.rosterNames]);
+const fighterCandidates = computed(() => ['吕青青', ...Object.keys(props.roster)]);
 
 function openBattleDialog() {
   if (props.busy || !props.canEdit) return;
@@ -60,6 +85,13 @@ function openBattleDialog() {
   fighterInput.value = '';
   battleDialog.value?.showModal();
 }
+
+function openDispatchDialog(initialMode: 'out' | 'recall' = 'out') {
+  if (props.busy || !props.canEdit) return;
+  dispatchDialogRef.value?.open(initialMode);
+}
+
+defineExpose({ openDispatchDialog });
 
 function rerollOpponent() {
   opponentPreview.value = createOpponentPreview();
@@ -143,7 +175,7 @@ function iconPaths(icon: RoomIconKey): string[] {
 </script>
 
 <template>
-  <section class="map-section" aria-label="园区室内平面图">
+  <section class="map-section" aria-label="园区与城市地图">
     <div class="map-header">
       <div class="map-title-group">
         <svg class="title-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -151,52 +183,102 @@ function iconPaths(icon: RoomIconKey): string[] {
           <path d="M9 4v14" />
           <path d="M15 6v14" />
         </svg>
-        <span class="map-title">园区平面图</span>
+        <span class="map-title">{{ mapView === 'park' ? '园区平面图' : '城市大地图' }}</span>
       </div>
-      <div class="map-actions">
-        <span class="legend-item">
-          <i class="dot dot-player" aria-hidden="true"></i>
-          你
-        </span>
-        <span class="legend-item">
-          <i class="dot dot-npc" aria-hidden="true"></i>
-          异种娘
-        </span>
+
+      <div class="view-switch" role="tablist" aria-label="地图视图切换">
+        <button
+          type="button"
+          role="tab"
+          class="view-tab"
+          :class="{ 'is-active': mapView === 'park' }"
+          :aria-selected="mapView === 'park'"
+          @click="mapView = 'park'"
+        >
+          园区室内
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="view-tab"
+          :class="{ 'is-active': mapView === 'city' }"
+          :aria-selected="mapView === 'city'"
+          @click="mapView = 'city'"
+        >
+          城市大地图
+          <span v-if="dispatchedCount > 0" class="tab-badge">{{ dispatchedCount }}</span>
+        </button>
       </div>
     </div>
 
-    <div class="floor-stack">
-      <div v-for="floor in COMPANY_FLOORS" :key="floor.code" class="floor-row">
-        <div class="floor-rail" :class="{ 'is-basement': floor.code === 'B1', 'is-top': floor.code === '3F' }">
-          <span class="floor-code">{{ floor.code }}</span>
+    <template v-if="mapView === 'park'">
+      <div v-if="playerInCity" class="away-banner">
+        <span>当前位于城外 · {{ playerLocation }}</span>
+        <button type="button" class="away-jump-btn" @click="mapView = 'city'">查看大地图</button>
+      </div>
+
+      <div class="floor-stack">
+        <div v-for="floor in COMPANY_FLOORS" :key="floor.code" class="floor-row">
+          <div class="floor-rail" :class="{ 'is-basement': floor.code === 'B1', 'is-top': floor.code === '3F' }">
+            <span class="floor-code">{{ floor.code }}</span>
+          </div>
+
+          <div class="room-grid" :class="`cols-${floor.columns}`">
+            <button
+              v-for="room in floor.rooms"
+              :key="room.id"
+              type="button"
+              class="room-tile"
+              :class="{
+                'is-selected': selectedId === room.id,
+                'is-player': hasPlayer(room.id),
+                'is-together': hasPlayer(room.id) && hasNpc(room.id),
+                'has-image': Boolean(room.imageUrl),
+              }"
+              :style="room.imageUrl ? { backgroundImage: `url(${room.imageUrl})` } : undefined"
+              @click="selectRoom(room.id)"
+            >
+              <span v-if="room.imageUrl" class="tile-scrim" aria-hidden="true"></span>
+              <div class="tile-top">
+                <svg class="room-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path v-for="(d, idx) in iconPaths(room.icon)" :key="idx" :d="d" />
+                </svg>
+                <span class="room-name">{{ room.shortTitle }}</span>
+              </div>
+
+              <div class="tile-occupants">
+                <span
+                  v-for="occ in occupantsIn(room.id)"
+                  :key="occ.id"
+                  class="occ-pill"
+                  :class="occClass(occ)"
+                  :style="occStyle(occ)"
+                >
+                  <i class="pill-dot" aria-hidden="true"></i>
+                  {{ occ.name }}
+                </span>
+              </div>
+            </button>
+          </div>
         </div>
+      </div>
 
-        <div class="room-grid" :class="`cols-${floor.columns}`">
-          <button
-            v-for="room in floor.rooms"
-            :key="room.id"
-            type="button"
-            class="room-tile"
-            :class="{
-              'is-selected': selectedId === room.id,
-              'is-player': hasPlayer(room.id),
-              'is-together': hasPlayer(room.id) && hasNpc(room.id),
-              'has-image': Boolean(room.imageUrl),
-            }"
-            :style="room.imageUrl ? { backgroundImage: `url(${room.imageUrl})` } : undefined"
-            @click="selectRoom(room.id)"
-          >
-            <span v-if="room.imageUrl" class="tile-scrim" aria-hidden="true"></span>
-            <div class="tile-top">
-              <svg class="room-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path v-for="(d, idx) in iconPaths(room.icon)" :key="idx" :d="d" />
-              </svg>
-              <span class="room-name">{{ room.shortTitle }}</span>
-            </div>
+      <div class="room-detail card">
+        <div
+          v-if="selectedRoom.imageUrl"
+          class="detail-banner"
+          :style="{ backgroundImage: `url(${selectedRoom.imageUrl})` }"
+        ></div>
 
-            <div class="tile-occupants">
+        <div class="detail-head">
+          <div class="detail-title-wrap">
+            <span class="detail-floor">{{ selectedRoom.floor }}</span>
+            <strong class="detail-name">{{ selectedRoom.shortTitle }}</strong>
+          </div>
+          <div class="detail-who">
+            <template v-if="selectedOccupants.length > 0">
               <span
-                v-for="occ in occupantsIn(room.id)"
+                v-for="occ in selectedOccupants"
                 :key="occ.id"
                 class="occ-pill"
                 :class="occClass(occ)"
@@ -205,68 +287,86 @@ function iconPaths(icon: RoomIconKey): string[] {
                 <i class="pill-dot" aria-hidden="true"></i>
                 {{ occ.name }}
               </span>
-            </div>
-          </button>
+            </template>
+            <span v-else class="detail-empty">暂无人员</span>
+          </div>
         </div>
-      </div>
-    </div>
 
-    <div class="room-detail card">
-      <div
-        v-if="selectedRoom.imageUrl"
-        class="detail-banner"
-        :style="{ backgroundImage: `url(${selectedRoom.imageUrl})` }"
-      ></div>
+        <p class="detail-desc">{{ selectedRoom.description }}</p>
 
-      <div class="detail-head">
-        <div class="detail-title-wrap">
-          <span class="detail-floor">{{ selectedRoom.floor }}</span>
-          <strong class="detail-name">{{ selectedRoom.shortTitle }}</strong>
-        </div>
-        <div class="detail-who">
-          <template v-if="selectedOccupants.length > 0">
-            <span
-              v-for="occ in selectedOccupants"
-              :key="occ.id"
-              class="occ-pill"
-              :class="occClass(occ)"
-              :style="occStyle(occ)"
+        <div class="detail-footer">
+          <span class="detail-notice" role="status">
+            {{ notice || (!canEdit ? '历史楼层仅供查看' : '') }}
+          </span>
+          <div class="detail-actions">
+            <template v-if="isOfficeSelected">
+              <button
+                v-if="!playerAtSelected"
+                type="button"
+                class="move-btn btn-secondary"
+                :disabled="busy || !canEdit"
+                @click="moveToSelected"
+              >
+                前往
+              </button>
+              <button
+                type="button"
+                class="move-btn"
+                :disabled="busy || !canEdit"
+                @click="openDispatchDialog('out')"
+              >
+                异种娘指派
+              </button>
+            </template>
+
+            <button
+              v-else-if="isArenaSelected"
+              type="button"
+              class="move-btn arena-btn"
+              :disabled="busy || !canEdit"
+              @click="openBattleDialog"
             >
-              <i class="pill-dot" aria-hidden="true"></i>
-              {{ occ.name }}
-            </span>
-          </template>
-          <span v-else class="detail-empty">暂无人员</span>
+              {{ busy ? '开启中…' : '安排战斗' }}
+            </button>
+
+            <button
+              v-else
+              type="button"
+              class="move-btn"
+              :class="{ 'is-here': playerAtSelected }"
+              :disabled="busy || !canEdit || playerAtSelected"
+              @click="moveToSelected"
+            >
+              {{ playerAtSelected ? '当前在此' : busy ? '移动中…' : '前往此处' }}
+            </button>
+          </div>
         </div>
       </div>
+    </template>
 
-      <p class="detail-desc">{{ selectedRoom.description }}</p>
+    <CityMapView
+      v-else
+      :player-location="playerLocation"
+      :heroine-location="heroineLocation"
+      :roster="roster"
+      :archive="archive"
+      :busy="busy"
+      :can-edit="canEdit"
+      :notice="notice"
+      @city-travel="$emit('city-travel', $event)"
+      @return-park-tab="mapView = 'park'"
+    />
 
-      <div class="detail-footer">
-        <span class="detail-notice" role="status">
-          {{ notice || (!canEdit ? '历史楼层仅供查看' : '') }}
-        </span>
-        <button
-          v-if="isArenaSelected"
-          type="button"
-          class="move-btn arena-btn"
-          :disabled="busy || !canEdit"
-          @click="openBattleDialog"
-        >
-          {{ busy ? '开启中…' : '安排战斗' }}
-        </button>
-        <button
-          v-else
-          type="button"
-          class="move-btn"
-          :class="{ 'is-here': playerAtSelected }"
-          :disabled="busy || !canEdit || playerAtSelected"
-          @click="moveToSelected"
-        >
-          {{ playerAtSelected ? '当前在此' : busy ? '移动中…' : '前往此处' }}
-        </button>
-      </div>
-    </div>
+    <DispatchDialog
+      ref="dispatchDialogRef"
+      :roster="roster"
+      :archive="archive"
+      :day="day"
+      :busy="busy"
+      :can-edit="canEdit"
+      @dispatch-out="$emit('dispatch-out', $event)"
+      @dispatch-recall="$emit('dispatch-recall', $event)"
+    />
 
     <dialog ref="battleDialog" class="battle-dialog" aria-labelledby="arena-battle-title">
       <form method="dialog" @submit.prevent="submitBattle">
@@ -362,36 +462,69 @@ function iconPaths(icon: RoomIconKey): string[] {
   color: var(--c-text-primary);
 }
 
-.map-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.legend-item {
+.view-switch {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--c-border-glass);
+  background: color-mix(in srgb, var(--c-surface) 88%, transparent);
+}
+
+.view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
   color: var(--c-text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
 }
 
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  display: inline-block;
+.view-tab.is-active {
+  background: linear-gradient(100deg, var(--c-primary), var(--c-stage));
+  color: #ffffff;
 }
 
-.dot-player {
-  background: var(--c-primary);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--c-primary) 75%, transparent);
+.tab-badge {
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.24);
+  color: inherit;
 }
 
-.dot-npc {
-  background: var(--c-stage);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--c-stage) 75%, transparent);
+.away-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--c-primary) 48%, var(--c-border-glass));
+  background: color-mix(in srgb, var(--c-primary) 14%, var(--c-surface-strong));
+  font-size: 11.5px;
+  color: var(--c-text-primary);
+}
+
+.away-jump-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--c-primary) 55%, transparent);
+  background: color-mix(in srgb, var(--c-primary) 24%, transparent);
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .floor-stack {
@@ -461,8 +594,7 @@ function iconPaths(icon: RoomIconKey): string[] {
   padding: 8px 9px;
   border-radius: 12px;
   border: 1px solid var(--c-border-glass);
-  background:
-    linear-gradient(155deg, var(--c-surface-strong), var(--c-surface));
+  background: linear-gradient(155deg, var(--c-surface-strong), var(--c-surface));
   background-size: cover;
   background-position: center;
   color: var(--c-text-primary);
@@ -659,6 +791,12 @@ function iconPaths(icon: RoomIconKey): string[] {
   gap: 8px;
 }
 
+.detail-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .detail-notice {
   font-size: 11.5px;
   color: var(--c-text-muted);
@@ -677,6 +815,13 @@ function iconPaths(icon: RoomIconKey): string[] {
   cursor: pointer;
   white-space: nowrap;
   transition: opacity 0.2s ease, transform 0.15s ease;
+}
+
+.move-btn.btn-secondary {
+  padding: 6px 11px;
+  background: var(--c-surface-strong);
+  border-color: var(--c-border-glass);
+  color: var(--c-text-primary);
 }
 
 .move-btn:hover:not(:disabled) {

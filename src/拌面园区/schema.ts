@@ -1,4 +1,15 @@
 import { z } from 'zod';
+import {
+  CITY_LOCATIONS,
+  DISPATCH_FIT_TIERS,
+  isCityLocation,
+  normalizeCityLocation,
+  type CityLocation,
+  type DispatchFitTier,
+} from './dispatch-jobs';
+
+export { CITY_LOCATIONS, DISPATCH_FIT_TIERS, isCityLocation, normalizeCityLocation };
+export type { CityLocation, DispatchFitTier };
 
 export const EMOTIONS = ['平静', '开心', '发情', '生气', '暴怒', '委屈', '无语', '害羞'] as const;
 
@@ -17,6 +28,9 @@ export const COMPANY_LOCATIONS = [
 ] as const;
 
 export type CompanyLocation = (typeof COMPANY_LOCATIONS)[number];
+
+export const ALL_MAP_LOCATIONS = [...COMPANY_LOCATIONS, ...CITY_LOCATIONS] as const;
+export type MapLocation = CompanyLocation | CityLocation;
 
 export const DEFAULT_LOCATION: CompanyLocation = '训练场/斗兽场';
 export const LVQINGQING_COMBAT_POWER = 75;
@@ -137,6 +151,10 @@ export function isCompanyLocation(value: string): value is CompanyLocation {
   return (COMPANY_LOCATIONS as readonly string[]).includes(value);
 }
 
+export function isMapLocation(value: string): value is MapLocation {
+  return isCompanyLocation(value) || isCityLocation(value);
+}
+
 export function normalizeLocation(raw: string): CompanyLocation {
   const trimmed = raw.trim();
   if (!trimmed) return DEFAULT_LOCATION;
@@ -158,6 +176,15 @@ export function normalizeLocation(raw: string): CompanyLocation {
   }
 
   return '办公区';
+}
+
+export function normalizeMapLocation(raw: string): MapLocation {
+  const trimmed = raw.trim();
+  if (!trimmed) return DEFAULT_LOCATION;
+  if (isCompanyLocation(trimmed)) return trimmed;
+  const city = normalizeCityLocation(trimmed);
+  if (city) return city;
+  return normalizeLocation(trimmed);
 }
 
 function pickFromWeights(
@@ -207,8 +234,12 @@ export function trustStageOf(value: number) {
   return value < 30 ? '疏离戒心' : value < 60 ? '微有好感' : value < 90 ? '亲近依恋' : '深爱黏人';
 }
 
-const locationField = z.string().transform(normalizeLocation).prefault(DEFAULT_LOCATION);
+const mapLocationField = z.string().transform(normalizeMapLocation).prefault(DEFAULT_LOCATION);
 const trainingRoomField = z.string().transform(normalizeLocation).prefault('调教室');
+const optionalFitTierField = z
+  .enum(['', ...DISPATCH_FIT_TIERS])
+  .catch('')
+  .prefault('');
 
 export const RosterMemberSchema = z.object({
   种族: z.string().trim().min(1).prefault('猫娘'),
@@ -216,6 +247,9 @@ export const RosterMemberSchema = z.object({
   外貌: z.string().trim().prefault('匀称可爱'),
   印象颜色: z.string().trim().prefault('暖橘橙'),
   服装风格: z.string().trim().prefault('宽松居家针织风'),
+  当前职业: z.string().trim().prefault(''),
+  工作地点: z.string().trim().prefault(''),
+  岗位适配度: optionalFitTierField,
   简介: z.string().trim().prefault('刚入园的新异种娘，还在警惕地打量四周。'),
   位置: trainingRoomField,
   好感度: z.coerce.number().transform(v => Math.max(0, Math.min(100, Math.round(v)))).prefault(10),
@@ -229,11 +263,19 @@ export const RosterMemberSchema = z.object({
 
 export type RosterMember = z.output<typeof RosterMemberSchema>;
 
+export const OutpostDeltaSchema = z.object({
+  好感度: z.coerce.number().optional(),
+  服从度: z.coerce.number().optional(),
+  简介: z.string().trim().optional(),
+});
+
+export type OutpostDelta = z.output<typeof OutpostDeltaSchema>;
+
 export const Schema = z.object({
   系统: z.object({
     天数: z.coerce.number().int().min(1).prefault(1),
     时段: z.enum(TIME_SLOTS).prefault('上午'),
-    玩家位置: locationField,
+    玩家位置: mapLocationField,
     战斗中: z.boolean().prefault(false),
     _战斗静止计数: z.coerce.number().int().min(0).prefault(0),
   }).prefault({}),
@@ -242,11 +284,13 @@ export const Schema = z.object({
     爱恋确认: z.boolean().prefault(false),
     情绪: z.enum(EMOTIONS).prefault('委屈'),
     在场: z.boolean().prefault(true),
-    位置: locationField,
+    位置: mapLocationField,
     _战力: z.coerce.number().transform(v => Math.max(10, Math.min(100, Math.round(v)))).prefault(LVQINGQING_COMBAT_POWER),
     心声: z.string().trim().refine(s => !/\s/u.test(s) && Array.from(s).length >= 10 && Array.from(s).length <= 30, '心声必须为10至30个字符，不能包含空白').prefault('青青再也不想被丢出去了,能留在这里吗?'),
   }).prefault({}).transform(data => ({ ...data, $阶段: stageOf(data.塑形度, data.爱恋确认) })),
   名册: z.record(z.string().trim().min(1), RosterMemberSchema).prefault({}),
+  // Ephemeral write-back channel for city-dispatched heteromorph updates; pruned after merging into chat archive.
+  外勤变更: z.record(z.string().trim().min(1), OutpostDeltaSchema).optional(),
 }).prefault({});
 
 export type Schema = z.output<typeof Schema>;

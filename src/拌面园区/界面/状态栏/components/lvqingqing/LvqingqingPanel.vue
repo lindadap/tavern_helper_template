@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import type { Schema } from '../../../../schema';
+import { computed, ref } from 'vue';
+import type { CompanyLocation, MapLocation, RosterMember, Schema, TimeSlot } from '../../../../schema';
 import HeaderBar from '../HeaderBar.vue';
 import EmotionCard from '../EmotionCard.vue';
 import PortraitStage from '../PortraitStage.vue';
@@ -9,17 +9,17 @@ import SpecialButton from '../SpecialButton.vue';
 import CompanyMapPanel from '../CompanyMapPanel.vue';
 import RosterPanel from '../RosterPanel.vue';
 import ShapingMeter from './ShapingMeter.vue';
-import type { CompanyLocation, RosterMember, TimeSlot } from '../../../../schema';
 import type { RolledHeteromorph } from '../../../../heteromorph-pool';
 import type { MapOccupant } from '../../map-data';
 import type { RosterArchiveMap } from '../../roster-archive';
+import type { DispatchAssignment } from '../../dispatch';
 
 const props = defineProps<{
   playerName: string;
   day: number;
   timeSlot: TimeSlot;
   heroine: Schema['吕青青'];
-  playerLocation: CompanyLocation;
+  playerLocation: MapLocation;
   occupants: MapOccupant[];
   roster: Record<string, RosterMember>;
   archive: RosterArchiveMap;
@@ -33,9 +33,15 @@ defineEmits<{
   'special-event': [];
   'move-player': [location: CompanyLocation];
   'start-battle': [payload: { fighterInput: string; opponent: RolledHeteromorph }];
-  'archive-member': [name: string];
-  'recall-member': [name: string];
+  'dispatch-out': [payload: { assignments: DispatchAssignment[]; note: string }];
+  'dispatch-recall': [payload: { names: string[]; note: string }];
+  'city-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
 }>();
+
+const mapPanelRef = ref<InstanceType<typeof CompanyMapPanel>>();
+function handleOpenDispatch(mode: 'out' | 'recall') {
+  mapPanelRef.value?.openDispatchDialog(mode);
+}
 
 import { PORTRAITS } from '../../portraits';
 
@@ -95,14 +101,21 @@ const stageLine = computed(() => ({
     <SpecialButton @trigger="$emit('special-event')" />
 
     <CompanyMapPanel
+      ref="mapPanelRef"
+      :day="day"
       :player-location="playerLocation"
+      :heroine-location="heroine.位置"
       :occupants="occupants"
-      :roster-names="Object.keys(roster)"
+      :roster="roster"
+      :archive="archive"
       :busy="mapBusy"
       :notice="mapNotice"
       :can-edit="canEditMap"
       @move-player="$emit('move-player', $event)"
       @start-battle="$emit('start-battle', $event)"
+      @dispatch-out="$emit('dispatch-out', $event)"
+      @dispatch-recall="$emit('dispatch-recall', $event)"
+      @city-travel="$emit('city-travel', $event)"
     />
 
     <RosterPanel
@@ -111,8 +124,7 @@ const stageLine = computed(() => ({
       :busy="mapBusy"
       :can-edit="canEditMap"
       :notice="rosterNotice"
-      @archive-member="$emit('archive-member', $event)"
-      @recall-member="$emit('recall-member', $event)"
+      @open-dispatch="handleOpenDispatch"
     />
   </section>
 </template>

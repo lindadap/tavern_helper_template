@@ -1,4 +1,4 @@
-import type { CompanyLocation } from '../../schema';
+import type { CompanyLocation, MapLocation } from '../../schema';
 
 export type RoomIconKey = 'office' | 'bedroom' | 'dorm' | 'desk' | 'dining' | 'medical' | 'arena' | 'training';
 
@@ -23,7 +23,7 @@ export interface MapOccupant {
   id: string;
   name: string;
   kind: 'player' | 'heroine' | 'npc';
-  location: CompanyLocation;
+  location: MapLocation;
   color?: string;
 }
 

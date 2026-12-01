@@ -4,7 +4,16 @@ import LvqingqingPanel from './components/lvqingqing/LvqingqingPanel.vue';
 import { useDataStore, resolvePreviewData } from './store';
 import { requestTimeAdvance } from './time-advance';
 import { requestArenaBattle } from './arena-battle';
-import { ROSTER_SOFT_CAP, Schema, type CompanyLocation, type RosterMember } from '../../schema';
+import {
+  applyDispatchOut,
+  applyDispatchRecall,
+  buildDispatchOutPrompt,
+  buildDispatchRecallPrompt,
+  sendDispatchPrompt,
+  type DispatchAssignment,
+} from './dispatch';
+import { applyMapTravelState, buildMapTravelPrompt, sendMapTravelPrompt } from './map-travel';
+import { Schema, type CompanyLocation, type MapLocation, type RosterMember } from '../../schema';
 import { resolveImpressionColorHex, type RolledHeteromorph } from '../../heteromorph-pool';
 import type { MapOccupant } from './map-data';
 import { readRosterArchive, writeRosterArchive, type RosterArchiveMap } from './roster-archive';
@@ -72,6 +81,22 @@ function cloneSchema(src: Schema): Schema {
   };
 }
 
+async function writeLatestStatData(validated: Schema) {
+  if (props.source === 'preview') {
+    preview!.value = validated;
+    return;
+  }
+  store!.data = validated;
+  const messageId = getCurrentMessageId();
+  await updateVariablesWith(
+    vars => {
+      vars.stat_data = validated;
+      return vars;
+    },
+    { type: 'message', message_id: messageId },
+  );
+}
+
 async function persistStatUpdate(
   apply: (draft: Schema) => void,
   onSuccess: () => void,
@@ -89,21 +114,7 @@ async function persistStatUpdate(
     const draft = cloneSchema(data.value);
     apply(draft);
     const validated = Schema.parse(draft);
-
-    if (props.source === 'preview') {
-      preview!.value = validated;
-    } else {
-      store!.data = validated;
-      const messageId = getCurrentMessageId();
-      await updateVariablesWith(
-        vars => {
-          vars.stat_data = validated;
-          return vars;
-        },
-        { type: 'message', message_id: messageId },
-      );
-    }
-
+    await writeLatestStatData(validated);
     onSuccess();
   } catch (error) {
     console.error('[拌面园区]', error);
@@ -117,6 +128,7 @@ async function movePlayer(location: CompanyLocation) {
   await persistStatUpdate(
     draft => {
       draft.系统.玩家位置 = location;
+      draft.吕青青.在场 = draft.吕青青.位置 === location;
     },
     () => {
       mapNotice.value = `已前往 ${location}`;
@@ -127,100 +139,114 @@ async function movePlayer(location: CompanyLocation) {
   );
 }
 
-async function archiveMember(name: string) {
-  if (mapBusy.value) return;
+async function handleDispatchOut(payload: { assignments: DispatchAssignment[]; note: string }) {
+  if (pending.value || mapBusy.value) return;
   canEditMap.value = checkIsLatestFloor();
   if (!canEditMap.value) {
-    rosterNotice.value = '仅最新楼层可操作名册';
+    mapNotice.value = '仅最新楼层可进行异种娘指派';
     return;
   }
-
-  const target = data.value.名册[name];
-  if (!target) return;
-
+  pending.value = true;
   mapBusy.value = true;
   try {
-    const nextArchive: RosterArchiveMap = {
-      ...archive.value,
-      [name]: { ...target, archivedDay: data.value.系统.天数 },
-    };
-    const draft = cloneSchema(data.value);
-    delete draft.名册[name];
-    const validated = Schema.parse(draft);
+    const { nextData, nextArchive, dispatched } = applyDispatchOut(
+      data.value,
+      archive.value,
+      payload.assignments,
+    );
+    if (dispatched.length === 0) return;
 
     await writeRosterArchive(props.source, nextArchive);
     archive.value = nextArchive;
+    await writeLatestStatData(nextData);
 
-    if (props.source === 'preview') {
-      preview!.value = validated;
-    } else {
-      store!.data = validated;
-      const messageId = getCurrentMessageId();
-      await updateVariablesWith(
-        vars => {
-          vars.stat_data = validated;
-          return vars;
-        },
-        { type: 'message', message_id: messageId },
-      );
-    }
+    const prompt = buildDispatchOutPrompt(payload.note, nextData, dispatched);
+    await sendDispatchPrompt(props.source, prompt);
 
-    rosterNotice.value = `已将 ${name} 外派归档，随时可在档案库召回`;
+    const summary = dispatched.map(d => `${d.name}→${d.jobTitle}`).join('、');
+    mapNotice.value = `已完成外派：${summary}`;
+    rosterNotice.value = `已将 ${dispatched.map(d => d.name).join('、')} 外派至城市岗位`;
   } catch (error) {
     console.error('[拌面园区]', error);
-    rosterNotice.value = '外派归档失败，请重试';
+    mapNotice.value = '外派指派失败，请重试';
   } finally {
+    pending.value = false;
     mapBusy.value = false;
   }
 }
 
-async function recallMember(name: string) {
-  if (mapBusy.value) return;
+async function handleDispatchRecall(payload: { names: string[]; note: string }) {
+  if (pending.value || mapBusy.value) return;
   canEditMap.value = checkIsLatestFloor();
   if (!canEditMap.value) {
-    rosterNotice.value = '仅最新楼层可操作名册';
+    mapNotice.value = '仅最新楼层可收回外派成员';
     return;
   }
-  if (Object.keys(data.value.名册).length >= ROSTER_SOFT_CAP) {
-    rosterNotice.value = `当前在园已满 ${ROSTER_SOFT_CAP} 人，请先外派归档一名成员`;
-    return;
-  }
-
-  const archived = archive.value[name];
-  if (!archived) return;
-
+  pending.value = true;
   mapBusy.value = true;
   try {
-    const { archivedDay: _ignored, ...memberData } = archived;
-    const draft = cloneSchema(data.value);
-    draft.名册[name] = { ...memberData, 位置: '办公区' };
-    const validated = Schema.parse(draft);
-
-    const nextArchive: RosterArchiveMap = { ...archive.value };
-    delete nextArchive[name];
+    const { nextData, nextArchive, recalled, skippedForCap } = applyDispatchRecall(
+      data.value,
+      archive.value,
+      payload.names,
+    );
+    if (recalled.length === 0) {
+      mapNotice.value = skippedForCap.length > 0 ? '在园名册已满，请先外派其他成员' : '未找到可收回的成员';
+      return;
+    }
 
     await writeRosterArchive(props.source, nextArchive);
     archive.value = nextArchive;
+    await writeLatestStatData(nextData);
 
-    if (props.source === 'preview') {
-      preview!.value = validated;
-    } else {
-      store!.data = validated;
-      const messageId = getCurrentMessageId();
-      await updateVariablesWith(
-        vars => {
-          vars.stat_data = validated;
-          return vars;
-        },
-        { type: 'message', message_id: messageId },
-      );
-    }
+    const prompt = buildDispatchRecallPrompt(payload.note, nextData, recalled);
+    await sendDispatchPrompt(props.source, prompt);
 
-    rosterNotice.value = `已将 ${name} 召回园区（当前在办公区报到）`;
+    const namesText = recalled.map(r => r.name).join('、');
+    mapNotice.value = `已收回 ${namesText} 至园区办公区报到`;
+    rosterNotice.value = `已将 ${namesText} 召回园区（保留新职业与制服）`;
   } catch (error) {
     console.error('[拌面园区]', error);
-    rosterNotice.value = '召回失败，请重试';
+    mapNotice.value = '收回外派失败，请重试';
   } finally {
+    pending.value = false;
+    mapBusy.value = false;
+  }
+}
+
+async function handleCityTravel(payload: {
+  destination: MapLocation;
+  companionIds: string[];
+  reasonInput: string;
+}) {
+  if (pending.value || mapBusy.value) return;
+  canEditMap.value = checkIsLatestFloor();
+  if (!canEditMap.value) {
+    mapNotice.value = '仅最新楼层可出发移动';
+    return;
+  }
+  pending.value = true;
+  mapBusy.value = true;
+  try {
+    const plan = applyMapTravelState(
+      data.value,
+      archive.value,
+      payload.destination,
+      payload.companionIds,
+    );
+    await writeLatestStatData(plan.nextData);
+
+    const prompt = buildMapTravelPrompt(payload.reasonInput, plan);
+    await sendMapTravelPrompt(props.source, prompt);
+
+    mapNotice.value = plan.moved
+      ? `已从 ${plan.from} 前往 ${plan.to}`
+      : `停留在 ${plan.to} 开启行动`;
+  } catch (error) {
+    console.error('[拌面园区]', error);
+    mapNotice.value = '行程发送失败，请重试';
+  } finally {
+    pending.value = false;
     mapBusy.value = false;
   }
 }
@@ -277,8 +303,9 @@ async function advance() {
     @special-event="advance"
     @move-player="movePlayer"
     @start-battle="startArenaBattle"
-    @archive-member="archiveMember"
-    @recall-member="recallMember"
+    @dispatch-out="handleDispatchOut"
+    @dispatch-recall="handleDispatchRecall"
+    @city-travel="handleCityTravel"
   />
   <p v-if="message" class="notice" role="status">{{ message }}</p>
 </template>
