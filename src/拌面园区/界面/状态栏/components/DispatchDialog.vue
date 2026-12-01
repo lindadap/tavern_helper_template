@@ -271,7 +271,7 @@ defineExpose({ open, close });
             </div>
           </div>
 
-          <label class="note-label" for="dispatch-out-note">外派前因与临行叮嘱（选填）</label>
+          <label class="note-label" for="dispatch-out-note">外派前因与临行叮嘱（确认后将连同指派卡直接发给 AI）</label>
           <textarea
             id="dispatch-out-note"
             v-model="actionNote"
@@ -339,7 +339,7 @@ defineExpose({ open, close });
             </label>
           </div>
 
-          <label class="note-label" for="dispatch-recall-note">召回前因与交代（选填）</label>
+          <label class="note-label" for="dispatch-recall-note">召回前因与交代（确认后将连同召回卡直接发给 AI）</label>
           <textarea
             id="dispatch-recall-note"
             v-model="actionNote"

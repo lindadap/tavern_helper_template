@@ -13,7 +13,7 @@ import {
   type DispatchAssignment,
 } from './dispatch';
 import { applyMapTravelState, buildMapTravelPrompt, sendMapTravelPrompt } from './map-travel';
-import { Schema, type CompanyLocation, type MapLocation, type RosterMember } from '../../schema';
+import { Schema, type MapLocation } from '../../schema';
 import { resolveImpressionColorHex, type RolledHeteromorph } from '../../heteromorph-pool';
 import type { MapOccupant } from './map-data';
 import { readRosterArchive, writeRosterArchive, type RosterArchiveMap } from './roster-archive';
@@ -69,18 +69,6 @@ const occupants = computed<MapOccupant[]>(() => {
   return list;
 });
 
-function cloneSchema(src: Schema): Schema {
-  const rosterCopy: Record<string, RosterMember> = {};
-  for (const [k, v] of Object.entries(src.名册)) {
-    rosterCopy[k] = { ...v };
-  }
-  return {
-    系统: { ...src.系统 },
-    吕青青: { ...src.吕青青 },
-    名册: rosterCopy,
-  };
-}
-
 async function writeLatestStatData(validated: Schema) {
   if (props.source === 'preview') {
     preview!.value = validated;
@@ -94,48 +82,6 @@ async function writeLatestStatData(validated: Schema) {
       return vars;
     },
     { type: 'message', message_id: messageId },
-  );
-}
-
-async function persistStatUpdate(
-  apply: (draft: Schema) => void,
-  onSuccess: () => void,
-  onError: () => void,
-) {
-  if (mapBusy.value) return;
-  canEditMap.value = checkIsLatestFloor();
-  if (!canEditMap.value) {
-    onError();
-    return;
-  }
-
-  mapBusy.value = true;
-  try {
-    const draft = cloneSchema(data.value);
-    apply(draft);
-    const validated = Schema.parse(draft);
-    await writeLatestStatData(validated);
-    onSuccess();
-  } catch (error) {
-    console.error('[拌面园区]', error);
-    onError();
-  } finally {
-    mapBusy.value = false;
-  }
-}
-
-async function movePlayer(location: CompanyLocation) {
-  await persistStatUpdate(
-    draft => {
-      draft.系统.玩家位置 = location;
-      draft.吕青青.在场 = draft.吕青青.位置 === location;
-    },
-    () => {
-      mapNotice.value = `已前往 ${location}`;
-    },
-    () => {
-      mapNotice.value = canEditMap.value ? '位置更新失败，请重试' : '仅最新楼层可操作';
-    },
   );
 }
 
@@ -214,7 +160,7 @@ async function handleDispatchRecall(payload: { names: string[]; note: string }) 
   }
 }
 
-async function handleCityTravel(payload: {
+async function handleMapTravel(payload: {
   destination: MapLocation;
   companionIds: string[];
   reasonInput: string;
@@ -239,9 +185,18 @@ async function handleCityTravel(payload: {
     const prompt = buildMapTravelPrompt(payload.reasonInput, plan);
     await sendMapTravelPrompt(props.source, prompt);
 
-    mapNotice.value = plan.moved
-      ? `已从 ${plan.from} 前往 ${plan.to}`
-      : `停留在 ${plan.to} 开启行动`;
+    if (plan.mode === 'park_private_move' && plan.companionNames.length > 0) {
+      mapNotice.value = `已单独带 ${plan.companionNames.join('、')} 前往 ${plan.to}`;
+    } else if (plan.mode === 'return_to_park') {
+      mapNotice.value =
+        plan.companionNames.length > 0
+          ? `已携 ${plan.companionNames.join('、')} 返回园区 ${plan.to}`
+          : `已返回园区 ${plan.to}`;
+    } else {
+      mapNotice.value = plan.moved
+        ? `已从 ${plan.from} 前往 ${plan.to}`
+        : `停留在 ${plan.to} 开启行动`;
+    }
   } catch (error) {
     console.error('[拌面园区]', error);
     mapNotice.value = '行程发送失败，请重试';
@@ -301,11 +256,10 @@ async function advance() {
     :roster-notice="rosterNotice"
     :can-edit-map="canEditMap"
     @special-event="advance"
-    @move-player="movePlayer"
     @start-battle="startArenaBattle"
     @dispatch-out="handleDispatchOut"
     @dispatch-recall="handleDispatchRecall"
-    @city-travel="handleCityTravel"
+    @map-travel="handleMapTravel"
   />
   <p v-if="message" class="notice" role="status">{{ message }}</p>
 </template>

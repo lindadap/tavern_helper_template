@@ -235,7 +235,7 @@ export function trustStageOf(value: number) {
 }
 
 const mapLocationField = z.string().transform(normalizeMapLocation).prefault(DEFAULT_LOCATION);
-const trainingRoomField = z.string().transform(normalizeLocation).prefault('调教室');
+const rosterLocationField = z.string().transform(normalizeMapLocation).prefault('调教室');
 const optionalFitTierField = z
   .enum(['', ...DISPATCH_FIT_TIERS])
   .catch('')
@@ -251,7 +251,7 @@ export const RosterMemberSchema = z.object({
   工作地点: z.string().trim().prefault(''),
   岗位适配度: optionalFitTierField,
   简介: z.string().trim().prefault('刚入园的新异种娘，还在警惕地打量四周。'),
-  位置: trainingRoomField,
+  位置: rosterLocationField,
   好感度: z.coerce.number().transform(v => Math.max(0, Math.min(100, Math.round(v)))).prefault(10),
   服从度: z.coerce.number().transform(v => Math.max(0, Math.min(100, Math.round(v)))).prefault(15),
   _战力: z.coerce.number().transform(v => Math.max(10, Math.min(100, Math.round(v)))).prefault(40),

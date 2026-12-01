@@ -10,7 +10,7 @@ import {
 } from '../../../schema';
 import { COMPANY_FLOORS, COMPANY_ROOM_MAP, type MapOccupant, type RoomIconKey } from '../map-data';
 import { createOpponentPreview, type ArenaOpponentPreview } from '../arena-battle';
-import type { RolledHeteromorph } from '../../../heteromorph-pool';
+import { resolveImpressionColorHex, type RolledHeteromorph } from '../../../heteromorph-pool';
 import type { RosterArchiveMap } from '../roster-archive';
 import type { DispatchAssignment } from '../dispatch';
 import DispatchDialog from './DispatchDialog.vue';
@@ -29,11 +29,10 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  'move-player': [location: CompanyLocation];
   'start-battle': [payload: { fighterInput: string; opponent: RolledHeteromorph }];
   'dispatch-out': [payload: { assignments: DispatchAssignment[]; note: string }];
   'dispatch-recall': [payload: { names: string[]; note: string }];
-  'city-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
+  'map-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
 }>();
 
 function resolveInitialSelected(loc: string): CompanyLocation {
@@ -73,11 +72,66 @@ const isArenaSelected = computed(() => selectedId.value === '训练场/斗兽场
 const isOfficeSelected = computed(() => selectedId.value === '老板办公室');
 const dispatchedCount = computed(() => Object.keys(props.archive).length);
 
+// All characters currently outside the park with the player (forced to return together on return-to-park).
+const cityOutingParty = computed(() => {
+  const list: Array<{ id: string; name: string; colorHex: string }> = [];
+  if (isCityLocation(props.heroineLocation)) {
+    list.push({ id: 'heroine:吕青青', name: '吕青青', colorHex: '#6393df' });
+  }
+  for (const [name, member] of Object.entries(props.roster)) {
+    if (isCityLocation(member.位置)) {
+      list.push({ id: `roster:${name}`, name, colorHex: resolveImpressionColorHex(member.印象颜色) });
+    }
+  }
+  return list;
+});
+
+// Selectable characters for park-internal private bring-along dialog.
+const parkBringOptions = computed(() => {
+  const list: Array<{
+    id: string;
+    name: string;
+    kind: 'heroine' | 'roster';
+    location: MapLocation;
+    colorHex: string;
+    alreadyAtTarget: boolean;
+  }> = [
+    {
+      id: 'heroine:吕青青',
+      name: '吕青青',
+      kind: 'heroine',
+      location: props.heroineLocation,
+      colorHex: '#6393df',
+      alreadyAtTarget: props.heroineLocation === selectedId.value,
+    },
+  ];
+  for (const [name, member] of Object.entries(props.roster)) {
+    list.push({
+      id: `roster:${name}`,
+      name,
+      kind: 'roster',
+      location: member.位置,
+      colorHex: resolveImpressionColorHex(member.印象颜色),
+      alreadyAtTarget: member.位置 === selectedId.value,
+    });
+  }
+  return list;
+});
+
+const selectedRoomExistingNpcs = computed(() =>
+  selectedOccupants.value.filter(occ => occ.kind !== 'player').map(occ => occ.name),
+);
+
 const battleDialog = ref<HTMLDialogElement>();
 const dispatchDialogRef = ref<InstanceType<typeof DispatchDialog>>();
+const parkMoveDialog = ref<HTMLDialogElement>();
+
 const fighterInput = ref('');
 const opponentPreview = ref<ArenaOpponentPreview>(createOpponentPreview());
 const fighterCandidates = computed(() => ['吕青青', ...Object.keys(props.roster)]);
+
+const parkSelectedCompanions = ref<string[]>([]);
+const parkMoveActionInput = ref('');
 
 function openBattleDialog() {
   if (props.busy || !props.canEdit) return;
@@ -89,6 +143,38 @@ function openBattleDialog() {
 function openDispatchDialog(initialMode: 'out' | 'recall' = 'out') {
   if (props.busy || !props.canEdit) return;
   dispatchDialogRef.value?.open(initialMode);
+}
+
+function openParkMoveDialog() {
+  if (props.busy || !props.canEdit || playerAtSelected.value) return;
+  parkSelectedCompanions.value = [];
+  parkMoveActionInput.value = '';
+  parkMoveDialog.value?.showModal();
+}
+
+function closeParkMoveDialog() {
+  parkMoveDialog.value?.close();
+}
+
+function toggleParkCompanion(id: string) {
+  const idx = parkSelectedCompanions.value.indexOf(id);
+  if (idx >= 0) {
+    parkSelectedCompanions.value.splice(idx, 1);
+  } else {
+    parkSelectedCompanions.value.push(id);
+  }
+}
+
+function submitParkMove() {
+  if (props.busy || !props.canEdit) return;
+  const destination = selectedId.value;
+  // Returning from city always brings all city outing companions home together (zero uncheck).
+  const companionIds = playerInCity.value
+    ? cityOutingParty.value.map(c => c.id)
+    : [...parkSelectedCompanions.value];
+  const reasonInput = parkMoveActionInput.value.trim();
+  closeParkMoveDialog();
+  emit('map-travel', { destination, companionIds, reasonInput });
 }
 
 defineExpose({ openDispatchDialog });
@@ -145,11 +231,6 @@ function occStyle(occ: MapOccupant) {
 
 function selectRoom(roomId: CompanyLocation) {
   selectedId.value = roomId;
-}
-
-function moveToSelected() {
-  if (props.busy || !props.canEdit || playerAtSelected.value) return;
-  emit('move-player', selectedId.value);
 }
 
 function iconPaths(icon: RoomIconKey): string[] {
@@ -213,8 +294,8 @@ function iconPaths(icon: RoomIconKey): string[] {
 
     <template v-if="mapView === 'park'">
       <div v-if="playerInCity" class="away-banner">
-        <span>当前位于城外 · {{ playerLocation }}</span>
-        <button type="button" class="away-jump-btn" @click="mapView = 'city'">查看大地图</button>
+        <span>当前位于城外 · {{ playerLocation }}（点击房间可带全员返回园区）</span>
+        <button type="button" class="away-jump-btn" @click="mapView = 'city'">回大地图</button>
       </div>
 
       <div class="floor-stack">
@@ -305,9 +386,9 @@ function iconPaths(icon: RoomIconKey): string[] {
                 type="button"
                 class="move-btn btn-secondary"
                 :disabled="busy || !canEdit"
-                @click="moveToSelected"
+                @click="openParkMoveDialog"
               >
-                前往
+                {{ playerInCity ? '返回此室' : '前往' }}
               </button>
               <button
                 type="button"
@@ -335,9 +416,17 @@ function iconPaths(icon: RoomIconKey): string[] {
               class="move-btn"
               :class="{ 'is-here': playerAtSelected }"
               :disabled="busy || !canEdit || playerAtSelected"
-              @click="moveToSelected"
+              @click="openParkMoveDialog"
             >
-              {{ playerAtSelected ? '当前在此' : busy ? '移动中…' : '前往此处' }}
+              {{
+                playerAtSelected
+                  ? '当前在此'
+                  : busy
+                    ? '移动中…'
+                    : playerInCity
+                      ? '返回此室'
+                      : '前往此处'
+              }}
             </button>
           </div>
         </div>
@@ -353,7 +442,7 @@ function iconPaths(icon: RoomIconKey): string[] {
       :busy="busy"
       :can-edit="canEdit"
       :notice="notice"
-      @city-travel="$emit('city-travel', $event)"
+      @map-travel="$emit('map-travel', $event)"
       @return-park-tab="mapView = 'park'"
     />
 
@@ -367,6 +456,90 @@ function iconPaths(icon: RoomIconKey): string[] {
       @dispatch-out="$emit('dispatch-out', $event)"
       @dispatch-recall="$emit('dispatch-recall', $event)"
     />
+
+    <!-- Park room travel dialog: either mandatory full-party return from city, or private bring-along inside park -->
+    <dialog ref="parkMoveDialog" class="battle-dialog park-move-dialog" aria-labelledby="park-move-title">
+      <form method="dialog" @submit.prevent="submitParkMove">
+        <h3 id="park-move-title">
+          {{ playerInCity ? `返回园区 · ${selectedRoom.shortTitle}` : `前往 ${selectedRoom.shortTitle}` }}
+        </h3>
+
+        <div class="opponent-box">
+          <div class="opponent-head">
+            <span class="opponent-tag">
+              {{ playerInCity ? `从城外「${playerLocation}」返回` : `目的地 · ${selectedRoom.floor} ${selectedRoom.shortTitle}` }}
+            </span>
+          </div>
+          <p class="opponent-line">
+            目的地当前有：{{ selectedRoomExistingNpcs.length > 0 ? selectedRoomExistingNpcs.join('、') : '暂无他人' }}
+          </p>
+        </div>
+
+        <!-- Returning from city: mandatory full-party bring-home (never leaves anyone stranded outside) -->
+        <div v-if="playerInCity" class="park-return-box">
+          <span class="fighter-label">随行返园人员（默认全员一起回园）</span>
+          <div v-if="cityOutingParty.length > 0" class="quick-fighters">
+            <span v-for="member in cityOutingParty" :key="member.id" class="locked-party-pill">
+              <i class="comp-dot" :style="{ background: member.colorHex }" aria-hidden="true"></i>
+              {{ member.name }}
+            </span>
+          </div>
+          <p v-else class="park-move-hint">本次为独自出城，将直接返回 {{ selectedRoom.shortTitle }}。</p>
+        </div>
+
+        <!-- Park-internal private bring-along picker -->
+        <div v-else class="park-bring-box">
+          <span class="fighter-label">你只想和谁一起去？（不选则独自前往）</span>
+          <div class="quick-fighters">
+            <button
+              v-for="opt in parkBringOptions"
+              :key="opt.id"
+              type="button"
+              class="fighter-chip"
+              :class="{
+                'is-selected': parkSelectedCompanions.includes(opt.id),
+                'is-already': opt.alreadyAtTarget,
+              }"
+              :disabled="opt.alreadyAtTarget"
+              @click="toggleParkCompanion(opt.id)"
+            >
+              <i class="comp-dot" :style="{ background: opt.colorHex }" aria-hidden="true"></i>
+              {{ opt.name }}
+              <small v-if="opt.alreadyAtTarget">已在此室</small>
+            </button>
+          </div>
+          <p class="park-move-hint">
+            {{
+              parkSelectedCompanions.length > 0
+                ? `将单独把「${parkBringOptions.filter(o => parkSelectedCompanions.includes(o.id)).map(o => o.name).join('、')}」带去 ${selectedRoom.shortTitle}，其余角色留在原处。`
+                : `将独自前往 ${selectedRoom.shortTitle}（日常想喊大家一起走，直接聊天框说话即可）。`
+            }}
+          </p>
+        </div>
+
+        <label class="fighter-label" for="park-move-input">
+          {{ playerInCity ? '返回园区前因与路上行动' : '把你想做的自由行动填进去' }}
+        </label>
+        <textarea
+          id="park-move-input"
+          v-model="parkMoveActionInput"
+          rows="3"
+          class="fighter-input"
+          :placeholder="
+            playerInCity
+              ? '写下结束外出回到园区的前因与互动，比如“拎着点心盒和大家一起回园区休息”。'
+              : '写下你单独带选中的角色过去想做什么，你会和选中的角色一起前往该处。'
+          "
+        ></textarea>
+
+        <div class="dialog-choices">
+          <button type="button" class="dialog-btn dialog-cancel" @click="closeParkMoveDialog">取消</button>
+          <button type="submit" class="dialog-btn dialog-confirm">
+            {{ playerInCity ? '确认返回园区' : '确认前往' }}
+          </button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog ref="battleDialog" class="battle-dialog" aria-labelledby="arena-battle-title">
       <form method="dialog" @submit.prevent="submitBattle">
@@ -525,6 +698,7 @@ function iconPaths(icon: RoomIconKey): string[] {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .floor-stack {
@@ -844,7 +1018,7 @@ function iconPaths(icon: RoomIconKey): string[] {
   border: 1px solid color-mix(in srgb, var(--c-stage) 48%, #7b8fb8);
   border-radius: 18px;
   padding: 20px 18px 18px;
-  width: min(372px, calc(100% - 28px));
+  width: min(378px, calc(100% - 26px));
   background: linear-gradient(160deg, #161d3f, #101530);
   color: #eef2ff;
   box-shadow: 0 20px 50px rgba(5, 10, 28, 0.64);
@@ -916,9 +1090,25 @@ function iconPaths(icon: RoomIconKey): string[] {
   color: rgba(219, 231, 255, 0.72);
 }
 
+.park-return-box,
+.park-bring-box {
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(147, 197, 253, 0.28);
+  background: rgba(59, 130, 246, 0.09);
+  margin-bottom: 12px;
+}
+
+.park-move-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(191, 219, 254, 0.85);
+}
+
 .fighter-label {
   display: block;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #eef2ff;
   margin-bottom: 7px;
@@ -928,11 +1118,35 @@ function iconPaths(icon: RoomIconKey): string[] {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+}
+
+.comp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.locked-party-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(147, 197, 253, 0.62);
+  background: rgba(59, 111, 216, 0.36);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .fighter-chip {
-  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid rgba(147, 197, 253, 0.42);
   background: rgba(99, 134, 214, 0.2);
@@ -942,8 +1156,24 @@ function iconPaths(icon: RoomIconKey): string[] {
   cursor: pointer;
 }
 
-.fighter-chip:hover {
+.fighter-chip small {
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+.fighter-chip:hover:not(:disabled) {
   background: rgba(99, 134, 214, 0.36);
+}
+
+.fighter-chip.is-selected {
+  border-color: rgba(191, 219, 254, 0.88);
+  background: linear-gradient(120deg, rgba(59, 111, 216, 0.65), rgba(99, 139, 240, 0.58));
+  color: #ffffff;
+}
+
+.fighter-chip.is-already {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 .fighter-input {
@@ -955,7 +1185,7 @@ function iconPaths(icon: RoomIconKey): string[] {
   background: rgba(9, 13, 30, 0.72);
   color: #f4f7ff;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.55;
   resize: vertical;
   margin-bottom: 14px;

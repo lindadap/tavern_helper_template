@@ -31,11 +31,10 @@ const props = defineProps<{
 
 defineEmits<{
   'special-event': [];
-  'move-player': [location: CompanyLocation];
   'start-battle': [payload: { fighterInput: string; opponent: RolledHeteromorph }];
   'dispatch-out': [payload: { assignments: DispatchAssignment[]; note: string }];
   'dispatch-recall': [payload: { names: string[]; note: string }];
-  'city-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
+  'map-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
 }>();
 
 const mapPanelRef = ref<InstanceType<typeof CompanyMapPanel>>();
@@ -111,11 +110,10 @@ const stageLine = computed(() => ({
       :busy="mapBusy"
       :notice="mapNotice"
       :can-edit="canEditMap"
-      @move-player="$emit('move-player', $event)"
       @start-battle="$emit('start-battle', $event)"
       @dispatch-out="$emit('dispatch-out', $event)"
       @dispatch-recall="$emit('dispatch-recall', $event)"
-      @city-travel="$emit('city-travel', $event)"
+      @map-travel="$emit('map-travel', $event)"
     />
 
     <RosterPanel

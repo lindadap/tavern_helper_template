@@ -90,7 +90,7 @@ export function applyPostUpdateRules(
         member.$信任阶段 = trustStageOf(Number(member.好感度));
       }
       if (typeof member.位置 === 'string') {
-        member.位置 = normalizeLocation(member.位置);
+        member.位置 = normalizeMapLocation(member.位置);
       }
     }
   }
@@ -180,15 +180,16 @@ export function applyPostUpdateRules(
       }
     }
 
-    // Roster NPC auto-schedule (never auto-leaves 调教室; never enters 老板办公室/老板卧室; stays inside park)
+    // Roster NPC auto-schedule (never auto-leaves 调教室; never enters 老板办公室/老板卧室; never abandons active city outing)
     if (roster && typeof roster === 'object') {
       for (const [name, member] of Object.entries(roster)) {
         if (!member || typeof member !== 'object') continue;
-        const currLoc = typeof member.位置 === 'string' ? normalizeLocation(member.位置) : '调教室';
+        const currLoc = typeof member.位置 === 'string' ? normalizeMapLocation(member.位置) : '调教室';
         if (currLoc === '调教室') continue;
+        if (!dayAdvanced && isCityLocation(currLoc) && currLoc === playerLoc) continue;
 
         const prevMember = prevRoster[name];
-        const prevLoc = typeof prevMember?.位置 === 'string' ? normalizeLocation(prevMember.位置) : undefined;
+        const prevLoc = typeof prevMember?.位置 === 'string' ? normalizeMapLocation(prevMember.位置) : undefined;
         const aiMovedNpc = prevLoc === undefined || prevLoc !== currLoc;
         const activelyWithPlayer = !dayAdvanced && currLoc === playerLoc;
 
