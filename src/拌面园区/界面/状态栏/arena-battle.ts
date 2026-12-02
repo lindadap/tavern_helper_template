@@ -89,7 +89,7 @@ export function buildArenaBattlePrompt(
   // while the system directive block inside <ArenaBattleEvent> is masked by ST display regex.
   const hiddenSystemBlock = [
     '<ArenaBattleEvent>',
-    '【战斗开启】【斗兽场战斗中】{{user}}已在地下一层「训练场/斗兽场」开启驯服/对练战斗，请严格承接上方{{user}}亲手写下的赛前行动、对猫娘说的话与出战安排展开剧情。',
+    '【战斗开启】【斗兽场战斗中】{{user}}已在地下一层「训练场/斗兽场」开启驯服/对练战斗，请严格承接上方{{user}}亲手写下的赛前行动、对出战异种娘说的话与出战安排展开剧情。',
     '',
     '【己方后台战力与加值核对（严禁在正文直接念出隐藏数字）】',
     ...allyLines,
@@ -119,12 +119,21 @@ export async function requestArenaBattle(
     return `预览模式已生成战斗指令（对手：${opponent.species}）`;
   }
 
-  // Flip stat_data.系统.战斗中 = true on the latest message before triggering AI as double insurance alongside <ArenaBattleEvent>.
+  // Flip battle flag & arena location on latest floor before triggering AI as double insurance alongside <ArenaBattleEvent>.
   if (typeof getCurrentMessageId === 'function' && typeof updateVariablesWith === 'function') {
     const messageId = getCurrentMessageId();
+    const trimmedInput = playerActionInput.trim();
+    const lqqMentioned =
+      trimmedInput.includes('吕青青') || trimmedInput.includes('青青') || trimmedInput.includes('吕布');
+    const rosterMentioned = Object.keys(data.名册).some(name => trimmedInput.includes(name));
+    const lqqJoinsArena = lqqMentioned || (!rosterMentioned && data.吕青青.在场);
+
     const nextData = Schema.parse({
       ...data,
-      系统: { ...data.系统, 战斗中: true, _战斗静止计数: 0 },
+      系统: { ...data.系统, 玩家位置: '训练场/斗兽场', 战斗中: true, _战斗静止计数: 0 },
+      吕青青: lqqJoinsArena
+        ? { ...data.吕青青, 在场: true, 位置: '训练场/斗兽场' }
+        : data.吕青青,
     });
     await updateVariablesWith(
       vars => {

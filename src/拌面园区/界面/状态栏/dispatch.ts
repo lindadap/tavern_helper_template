@@ -73,7 +73,7 @@ export function applyDispatchOut(
     if (!name || seen.has(name)) continue;
     const member = draft.名册[name];
     const job = DISPATCH_JOB_BY_ID[item.jobId];
-    if (!member || !job) continue;
+    if (!member || !job || member.位置 === '调教室') continue;
     seen.add(name);
 
     const fit = evaluateJobFit(member, job.id);

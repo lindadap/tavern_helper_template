@@ -135,10 +135,10 @@ function emblemStyle(colorName: string) {
                 v-if="canEdit"
                 type="button"
                 class="op-btn"
-                :disabled="busy"
+                :disabled="busy || member.位置 === '调教室'"
                 @click="emit('open-dispatch', 'out')"
               >
-                去外派
+                {{ member.位置 === '调教室' ? '调教中' : '去外派' }}
               </button>
             </div>
 

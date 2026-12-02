@@ -263,7 +263,7 @@ export function buildMapTravelPrompt(
     ? plan.lvqingqingAccompanying
       ? '核心主角吕青青正与{{user}}同行到达此地，请自然描写她的随行表现与互动反应。'
       : `核心主角吕青青原本就在「${plan.to}」，请自然衔接她与{{user}}的碰面互动。`
-    : '本次吕青青不在当前场景（`吕青青.在场` 已设为 false），严禁让吕青青凭空瞬移出场或无故变动她的数值。';
+    : '本次核心主角未随行（在场标记已设为 false），严禁让未随行的主角凭空瞬移出场或无故变动其数值。';
 
   const modeDirective =
     plan.mode === 'park_private_move'

@@ -1,4 +1,4 @@
-import type { Schema } from '../../schema';
+import { Schema } from '../../schema';
 import { pickAdvanceEvent, type AdvanceHistory } from './time-advance-events';
 
 const HISTORY_KEY = 'banmian_advance_history';
@@ -20,7 +20,7 @@ function readHistory(): AdvanceHistory {
 export async function requestTimeAdvance(source: 'tavern' | 'preview', data: Schema) {
   if (source === 'preview') return '预览模式不会发送消息。';
 
-  const { prompt, nextHistory } = pickAdvanceEvent(
+  const { prompt, nextHistory, involvesLvqingqing } = pickAdvanceEvent(
     {
       day: data.系统.天数,
       shaping: data.吕青青.塑形度,
@@ -37,6 +37,28 @@ export async function requestTimeAdvance(source: 'tavern' | 'preview', data: Sch
     },
     { type: 'chat' },
   );
+
+  // Pre-enable Lvqingqing on-stage flag when the rolled time-advance event features her,
+  // ensuring EJS heroine lorebooks wake up immediately even after solo off-stage turns.
+  if (
+    involvesLvqingqing &&
+    !data.吕青青.在场 &&
+    typeof getCurrentMessageId === 'function' &&
+    typeof updateVariablesWith === 'function'
+  ) {
+    const messageId = getCurrentMessageId();
+    const nextData = Schema.parse({
+      ...data,
+      吕青青: { ...data.吕青青, 在场: true },
+    });
+    await updateVariablesWith(
+      vars => {
+        vars.stat_data = nextData;
+        return vars;
+      },
+      { type: 'message', message_id: messageId },
+    );
+  }
 
   await createChatMessages([{ role: 'user', message: prompt, is_hidden: false }], {
     insert_before: 'end',

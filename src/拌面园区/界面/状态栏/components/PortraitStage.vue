@@ -5,7 +5,7 @@ const props = defineProps<{
   emotion: string;
   portraits: Record<string, string>;
   heroineName: string;
-  /** 立绘选择键: 吕青青按情绪, 吴恬恬按阶段; 缺省时按情绪 */
+  /** Optional portrait key override; defaults to emotion */
   portraitKey?: string;
 }>();
 

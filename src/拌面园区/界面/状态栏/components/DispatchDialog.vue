@@ -83,7 +83,12 @@ function switchMode(next: 'out' | 'recall') {
   actionNote.value = '';
 }
 
+function isTrainingMember(member: RosterMember): boolean {
+  return member.位置 === '调教室';
+}
+
 function toggleOutSelection(name: string, member: RosterMember) {
+  if (isTrainingMember(member)) return;
   const idx = selectedOutNames.value.indexOf(name);
   if (idx >= 0) {
     selectedOutNames.value.splice(idx, 1);
@@ -211,12 +216,16 @@ defineExpose({ open, close });
               v-for="[name, member] in rosterEntries"
               :key="name"
               class="pick-card"
-              :class="{ 'is-checked': selectedOutNames.includes(name) }"
+              :class="{
+                'is-checked': selectedOutNames.includes(name),
+                'is-disabled': isTrainingMember(member),
+              }"
             >
               <input
                 type="checkbox"
                 class="pick-check"
                 :checked="selectedOutNames.includes(name)"
+                :disabled="isTrainingMember(member)"
                 @change="toggleOutSelection(name, member)"
               />
               <span class="color-dot" :style="colorDotStyle(member.印象颜色)" aria-hidden="true"></span>
@@ -224,7 +233,8 @@ defineExpose({ open, close });
                 <strong class="pick-name">{{ name }}</strong>
                 <span class="pick-sub">{{ member.种族 }} · {{ member.性格 }}</span>
               </span>
-              <span class="pick-stage">{{ member.$驯服阶段 }}</span>
+              <span v-if="isTrainingMember(member)" class="pick-stage stage-training">调教室待训</span>
+              <span v-else class="pick-stage">{{ member.$驯服阶段 }}</span>
             </label>
           </div>
 
@@ -547,8 +557,9 @@ defineExpose({ open, close });
   background: rgba(74, 122, 224, 0.22);
 }
 
+.pick-card.is-disabled,
 .recall-card.is-disabled {
-  opacity: 0.45;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
@@ -596,6 +607,12 @@ defineExpose({ open, close });
   background: rgba(255, 255, 255, 0.08);
   color: #cfe0ff;
   white-space: nowrap;
+}
+
+.stage-training {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
 }
 
 .assign-section {

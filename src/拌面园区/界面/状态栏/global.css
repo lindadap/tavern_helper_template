@@ -1,9 +1,7 @@
-/* ===== 语义色变量 (按功能命名) =====
-   --c-accent-raw / --c-stage-raw 由 data 属性按情绪/阶段切换;
-   各女主角面板根据自身主题 (青花瓷白化 / 病树繁花) 派生最终用色 */
+/* Semantic accent tokens switched via data-emotion / data-stage */
 :root {
   --c-text-primary: #eef2ff;
-  --c-text-muted: rgba(230, 236, 255, 0.62);
+  --c-text-muted: rgba(230, 236, 255, 0.65);
   --c-primary-raw: #8b7cf6;
   --c-accent-raw: #6ec3e8;
   --c-stage-raw: #5eead4;
@@ -23,10 +21,6 @@
 [data-stage='暧昧期'] { --c-stage-raw: #fbbf24; }
 [data-stage='恋爱期'] { --c-stage-raw: #c4b5fd; }
 [data-stage='妻子期'] { --c-stage-raw: #fb7185; }
-[data-stage='纤细'] { --c-stage-raw: #b8c4b4; }
-[data-stage='匀称'] { --c-stage-raw: #f2c4cd; }
-[data-stage='丰满'] { --c-stage-raw: #f7a8c4; }
-[data-stage='超重'] { --c-stage-raw: #ee7fb4; }
 
 html, body {
   margin: 0;

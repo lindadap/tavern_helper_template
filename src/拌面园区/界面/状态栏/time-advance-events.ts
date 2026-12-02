@@ -311,12 +311,15 @@ export function pickAdvanceEvent(
     '</TimeAdvanceEvent>',
   ].join('\n');
 
+  const involvesLvqingqing = isExclusive || eventOutline.includes('吕青青');
+
   return {
     prompt,
     nextHistory,
     eventId,
     eventTitle,
     isExclusive,
+    involvesLvqingqing,
     nextDay,
     nextSlot,
     rolledLocation,
