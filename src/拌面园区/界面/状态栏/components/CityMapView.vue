@@ -4,7 +4,6 @@ import { isCityLocation, type MapLocation, type RosterMember } from '../../../sc
 import {
   CITY_MAP_BG_URL,
   DISPATCH_JOBS,
-  PARK_HUB_NODE,
   type CityIconKey,
   type CityLocation,
   type DispatchFitTier,
@@ -29,12 +28,8 @@ const emit = defineEmits<{
   'return-park-tab': [];
 }>();
 
-type SelectedTarget =
-  | { kind: 'city'; job: DispatchJobSpec }
-  | { kind: 'park' };
-
 const travelDialog = ref<HTMLDialogElement>();
-const activeTarget = ref<SelectedTarget | null>(null);
+const activeJob = ref<DispatchJobSpec | null>(null);
 const selectedCompanions = ref<string[]>([]);
 const travelReason = ref('');
 
@@ -77,40 +72,20 @@ const companionOptions = computed<CompanionOption[]>(() => {
   return list;
 });
 
-// Everyone currently accompanying the player outside the park — MUST always return together.
 const currentCityParty = computed(() =>
   companionOptions.value.filter(opt => isCityLocation(opt.location)),
 );
 
 const isPlayerInPark = computed(() => !isCityLocation(props.playerLocation));
 
-const activeDestination = computed<MapLocation | null>(() => {
-  if (!activeTarget.value) return null;
-  return activeTarget.value.kind === 'city' ? activeTarget.value.job.location : PARK_HUB_NODE.returnRoom;
-});
-
 const activeStationed = computed(() => {
-  if (!activeTarget.value || activeTarget.value.kind !== 'city') return [];
-  return stationedByLocation.value[activeTarget.value.job.location] ?? [];
+  if (!activeJob.value) return [];
+  return stationedByLocation.value[activeJob.value.location] ?? [];
 });
-
-const isReturningToPark = computed(() => activeTarget.value?.kind === 'park' && !isPlayerInPark.value);
 
 const isAlreadyAtDestination = computed(() => {
-  if (!activeDestination.value) return false;
-  if (activeTarget.value?.kind === 'park') {
-    return isPlayerInPark.value;
-  }
-  return props.playerLocation === activeDestination.value;
-});
-
-const parkReturnRoomOccupants = computed(() => {
-  const names: string[] = [];
-  if (props.heroineLocation === PARK_HUB_NODE.returnRoom) names.push('吕青青');
-  for (const [name, m] of Object.entries(props.roster)) {
-    if (m.位置 === PARK_HUB_NODE.returnRoom) names.push(name);
-  }
-  return names;
+  if (!activeJob.value) return false;
+  return props.playerLocation === activeJob.value.location;
 });
 
 const totalDispatchedCount = computed(() => Object.keys(props.archive).length);
@@ -124,18 +99,10 @@ function isPlayerAtCity(loc: CityLocation) {
 }
 
 function openCityTarget(job: DispatchJobSpec) {
-  activeTarget.value = { kind: 'city', job };
-  // If already out in the city, preserve current outing companions by default so moving across city spots doesn't drop them.
+  activeJob.value = job;
   selectedCompanions.value = !isPlayerInPark.value
     ? currentCityParty.value.map(c => c.id)
     : [];
-  travelReason.value = '';
-  travelDialog.value?.showModal();
-}
-
-function openParkTarget() {
-  activeTarget.value = { kind: 'park' };
-  selectedCompanions.value = currentCityParty.value.map(c => c.id);
   travelReason.value = '';
   travelDialog.value?.showModal();
 }
@@ -158,12 +125,9 @@ function clearCompanions() {
 }
 
 function submitTravel() {
-  if (!activeDestination.value || props.busy || !props.canEdit) return;
-  const destination = activeDestination.value;
-  // When returning from city to park, always force all current city companions back together (never strand anyone).
-  const companionIds = isReturningToPark.value
-    ? currentCityParty.value.map(c => c.id)
-    : [...selectedCompanions.value];
+  if (!activeJob.value || props.busy || !props.canEdit) return;
+  const destination = activeJob.value.location;
+  const companionIds = [...selectedCompanions.value];
   const reasonInput = travelReason.value.trim();
   closeTravelDialog();
   emit('map-travel', { destination, companionIds, reasonInput });
@@ -185,14 +149,14 @@ function iconPaths(icon: CityIconKey): string[] {
       return ['M4 19V6a2 2 0 0 1 2-2h5v15H6a2 2 0 0 0-2 2z', 'M20 19V6a2 2 0 0 0-2-2h-5v15h5a2 2 0 0 1 2 2z'];
     case 'clinic':
       return ['M12 6v12', 'M6 12h12', 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z'];
+    case 'church':
+      return ['M12 3v5', 'M9.5 5.5h5', 'M6 11l6-3 6 3v9H6v-9z', 'M10.5 20v-4.5a1.5 1.5 0 0 1 3 0V20'];
     case 'idol':
       return ['M12 3l2.6 5.4 6 .9-4.3 4.2 1 6-5.3-2.8-5.3 2.8 1-6-4.3-4.2 6-.9L12 3z'];
     case 'press':
       return ['M4 5h13v14H6a2 2 0 0 1-2-2V5z', 'M17 8h3v9a2 2 0 0 1-2 2h-1', 'M8 9h5', 'M8 13h5'];
     case 'police':
       return ['M12 3l7 3v5c0 4.6-3 7.6-7 10-4-2.4-7-5.4-7-10V6l7-3z', 'M9.5 12l2 2 3.5-3.5'];
-    case 'park':
-      return ['M3 11l9-7 9 7', 'M5 10v9h14v-9', 'M10 19v-5h4v5'];
   }
 }
 </script>
@@ -217,37 +181,21 @@ function iconPaths(icon: CityIconKey): string[] {
           fill="currentColor"
           fill-opacity="0.11"
         />
-        <path d="M 96 288 Q 185 235, 258 122 T 438 92" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="5 5" />
-        <path d="M 96 288 Q 210 265, 336 250 T 498 190" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="5 5" />
-        <path d="M 150 84 Q 250 112, 336 250 T 468 300" fill="none" stroke="currentColor" stroke-opacity="0.18" stroke-width="1.6" />
-        <path d="M 180 205 Q 315 185, 498 190" fill="none" stroke="currentColor" stroke-opacity="0.18" stroke-width="1.6" />
-        <rect x="38" y="246" width="112" height="82" rx="12" fill="currentColor" fill-opacity="0.07" stroke="currentColor" stroke-opacity="0.18" />
-        <circle cx="438" cy="92" r="46" fill="currentColor" fill-opacity="0.06" stroke="currentColor" stroke-opacity="0.16" />
+        <path d="M 114 292 Q 195 235, 282 128 T 438 88" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="5 5" />
+        <path d="M 114 292 Q 225 268, 336 250 T 498 190" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="5 5" />
+        <path d="M 126 76 Q 245 112, 336 250 T 468 300" fill="none" stroke="currentColor" stroke-opacity="0.18" stroke-width="1.6" />
+        <path d="M 180 202 Q 315 185, 498 190" fill="none" stroke="currentColor" stroke-opacity="0.18" stroke-width="1.6" />
+        <rect x="46" y="250" width="122" height="82" rx="12" fill="currentColor" fill-opacity="0.07" stroke="currentColor" stroke-opacity="0.18" />
+        <circle cx="438" cy="88" r="46" fill="currentColor" fill-opacity="0.06" stroke="currentColor" stroke-opacity="0.16" />
         <rect x="442" y="156" width="116" height="68" rx="10" fill="currentColor" fill-opacity="0.06" stroke="currentColor" stroke-opacity="0.14" />
       </svg>
 
       <div class="canvas-topbar">
-        <span class="canvas-chip">都市外派网络</span>
+        <span class="canvas-chip">都市外派网络 · 8 处据点</span>
         <span class="canvas-chip">在岗 {{ totalDispatchedCount }} 人</span>
       </div>
 
-      <button
-        type="button"
-        class="map-marker is-park-hub"
-        :class="{ 'is-here': isPlayerInPark }"
-        :style="{ left: `${PARK_HUB_NODE.mapX}%`, top: `${PARK_HUB_NODE.mapY}%`, '--pin-accent': PARK_HUB_NODE.accentHex }"
-        @click="openParkTarget"
-      >
-        <span class="marker-label">
-          <svg class="pin-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path v-for="(d, idx) in iconPaths(PARK_HUB_NODE.icon)" :key="idx" :d="d" />
-          </svg>
-          <span>{{ PARK_HUB_NODE.title }}</span>
-          <span v-if="isPlayerInPark" class="here-tag">你</span>
-        </span>
-        <span class="marker-pin"></span>
-      </button>
-
+      <!-- 8 City Dispatch Location Markers (including 圣洁静谧教堂) -->
       <button
         v-for="job in DISPATCH_JOBS"
         :key="job.id"
@@ -282,7 +230,7 @@ function iconPaths(icon: CityIconKey): string[] {
 
     <div class="city-footer-bar">
       <span class="city-status">
-        {{ notice || (!canEdit ? '历史楼层仅供查看' : '点击任意地点查看在岗异种娘并输入行程前因') }}
+        {{ notice || (!canEdit ? '历史楼层仅供查看' : '点击任意地点查看在岗异种娘并输入行程前因；切回「园区室内」即可带全员返园') }}
       </span>
       <button type="button" class="back-park-btn" @click="$emit('return-park-tab')">
         看园区平面图
@@ -290,34 +238,22 @@ function iconPaths(icon: CityIconKey): string[] {
     </div>
 
     <dialog ref="travelDialog" class="travel-dialog" aria-labelledby="city-travel-title">
-      <div v-if="activeTarget" class="travel-shell">
+      <div v-if="activeJob" class="travel-shell">
         <div
-          v-if="activeTarget.kind === 'city' && activeTarget.job.imageUrl"
+          v-if="activeJob.imageUrl"
           class="travel-bg"
-          :style="{ backgroundImage: `url(${activeTarget.job.imageUrl})` }"
+          :style="{ backgroundImage: `url(${activeJob.imageUrl})` }"
           aria-hidden="true"
         ></div>
 
         <div class="travel-head">
           <div class="travel-title-row">
             <svg class="travel-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                v-for="(d, idx) in iconPaths(activeTarget.kind === 'city' ? activeTarget.job.icon : PARK_HUB_NODE.icon)"
-                :key="idx"
-                :d="d"
-              />
+              <path v-for="(d, idx) in iconPaths(activeJob.icon)" :key="idx" :d="d" />
             </svg>
             <div>
-              <h3 id="city-travel-title">
-                {{ activeTarget.kind === 'city' ? activeTarget.job.location : PARK_HUB_NODE.title }}
-              </h3>
-              <p class="travel-sub">
-                {{
-                  activeTarget.kind === 'city'
-                    ? `对应岗位：${activeTarget.job.title}`
-                    : `${PARK_HUB_NODE.subtitle} · 返回 1F 办公区`
-                }}
-              </p>
+              <h3 id="city-travel-title">{{ activeJob.location }}</h3>
+              <p class="travel-sub">对应岗位：{{ activeJob.title }}</p>
             </div>
           </div>
           <button type="button" class="close-x" aria-label="关闭" @click="closeTravelDialog">
@@ -328,12 +264,9 @@ function iconPaths(icon: CityIconKey): string[] {
           </button>
         </div>
 
-        <p class="travel-desc">
-          {{ activeTarget.kind === 'city' ? activeTarget.job.shortDesc : PARK_HUB_NODE.shortDesc }}
-        </p>
+        <p class="travel-desc">{{ activeJob.shortDesc }}</p>
 
-        <!-- Dispatched girls stationed at this city location -->
-        <div v-if="activeTarget.kind === 'city'" class="stationed-box">
+        <div class="stationed-box">
           <div class="box-title-row">
             <span class="box-title">当前在岗异种娘 ({{ activeStationed.length }})</span>
           </div>
@@ -360,23 +293,7 @@ function iconPaths(icon: CityIconKey): string[] {
           </div>
         </div>
 
-        <!-- Returning from city to park: mandatory full-party return, zero uncheck option -->
-        <div v-if="isReturningToPark" class="companion-box is-locked">
-          <span class="box-title">本次返园随行人员（默认全员一起回家）</span>
-          <div v-if="currentCityParty.length > 0" class="locked-party-row">
-            <span v-for="member in currentCityParty" :key="member.id" class="locked-chip">
-              <i class="comp-dot" :style="{ background: member.colorHex }" aria-hidden="true"></i>
-              {{ member.name }}
-            </span>
-          </div>
-          <p v-else class="companion-hint">本次为独自出城，将直接返回园区 1F 办公区。</p>
-          <p class="companion-hint">
-            目标地点 1F 办公区目前在场：{{ parkReturnRoomOccupants.length > 0 ? parkReturnRoomOccupants.join('、') : '暂无他人' }}
-          </p>
-        </div>
-
-        <!-- Outbound city travel: extensible companion picker -->
-        <div v-else-if="activeTarget.kind === 'city'" class="companion-box">
+        <div class="companion-box">
           <div class="box-title-row">
             <span class="box-title">选择同行伙伴（不选则独自前往）</span>
             <button
@@ -412,34 +329,19 @@ function iconPaths(icon: CityIconKey): string[] {
         </div>
 
         <div class="reason-box">
-          <label class="box-title" for="city-travel-reason">
-            {{ isReturningToPark ? '返回园区前因与路上行动' : '出行前因与你的行动' }}
-          </label>
+          <label class="box-title" for="city-travel-reason">出行前因与你的行动</label>
           <textarea
             id="city-travel-reason"
             v-model="travelReason"
             rows="3"
             class="reason-input"
-            :placeholder="
-              isReturningToPark
-                ? '写下结束外出返回园区的理由或路上的互动，比如“拎着买好的点心，和大家一起坐车回园区吃晚饭”。'
-                : '写下你前往此地的理由、想找谁或路上的小动作，比如“趁中午悄悄来看穿着新制服的她，顺便带了盒小点心”。'
-            "
+            placeholder="写下你前往此地的理由、想找谁或路上的小动作，比如“趁中午悄悄来看穿着新制服的她，顺便带了盒小点心”。"
           ></textarea>
         </div>
 
         <div class="travel-footer">
           <button type="button" class="foot-btn btn-cancel" @click="closeTravelDialog">取消</button>
           <button
-            v-if="activeTarget.kind === 'park' && isPlayerInPark"
-            type="button"
-            class="foot-btn btn-go"
-            @click="closeTravelDialog(); $emit('return-park-tab')"
-          >
-            切回园区平面图
-          </button>
-          <button
-            v-else
             type="button"
             class="foot-btn btn-go"
             :disabled="busy || !canEdit"
@@ -448,11 +350,9 @@ function iconPaths(icon: CityIconKey): string[] {
             {{
               busy
                 ? '出发中…'
-                : isReturningToPark
-                  ? '确认返回园区'
-                  : isAlreadyAtDestination
-                    ? '留在此处开启行动'
-                    : '确认前往此处'
+                : isAlreadyAtDestination
+                  ? '留在此处开启行动'
+                  : '确认前往此处'
             }}
           </button>
         </div>
@@ -803,11 +703,6 @@ function iconPaths(icon: CityIconKey): string[] {
   background: rgba(255, 255, 255, 0.05);
 }
 
-.companion-box.is-locked {
-  border-color: rgba(147, 197, 253, 0.42);
-  background: rgba(59, 130, 246, 0.12);
-}
-
 .box-title-row {
   display: flex;
   align-items: center;
@@ -819,25 +714,6 @@ function iconPaths(icon: CityIconKey): string[] {
   font-size: 12px;
   font-weight: 700;
   color: #dbeafe;
-}
-
-.locked-party-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.locked-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(147, 197, 253, 0.6);
-  background: rgba(59, 111, 216, 0.35);
-  color: #ffffff;
-  font-size: 11.5px;
-  font-weight: 600;
 }
 
 .solo-reset-btn {

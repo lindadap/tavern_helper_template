@@ -2,8 +2,11 @@ import lodash from 'lodash';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
+import { syncTestPresetIfNeeded } from './test-preset';
 import './global.css';
+
 Object.assign(globalThis, { _: lodash });
+
 async function bootstrap() {
   try {
     const source = typeof getCurrentMessageId === 'function' ? 'tavern' : 'preview';
@@ -20,6 +23,7 @@ async function bootstrap() {
         await new Promise(resolve => setTimeout(resolve, 250));
       }
       if (!initialized) throw new Error('本楼层尚无stat_data，请确认MVU脚本已启用，并新建聊天初始化变量。');
+      await syncTestPresetIfNeeded(messageId);
     }
     const app = createApp(App, { source }).use(createPinia());
     app.mount('#app');
@@ -30,4 +34,6 @@ async function bootstrap() {
     document.querySelector('#app')!.textContent = `状态栏加载失败：${detail}`;
   }
 }
-if (typeof $ === 'function') $(bootstrap); else void bootstrap();
+
+if (typeof $ === 'function') $(bootstrap);
+else void bootstrap();

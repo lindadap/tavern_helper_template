@@ -6,6 +6,7 @@ export const CITY_LOCATIONS = [
   '霓虹星光舞台',
   '都市融媒报社',
   '中心治安警署',
+  '圣洁静谧教堂',
 ] as const;
 
 export type CityLocation = (typeof CITY_LOCATIONS)[number];
@@ -20,9 +21,10 @@ export type DispatchJobId =
   | 'clinic'
   | 'idol_stage'
   | 'newsroom'
-  | 'police_station';
+  | 'police_station'
+  | 'church';
 
-export type CityIconKey = 'cafe' | 'bakery' | 'library' | 'clinic' | 'idol' | 'press' | 'police' | 'park';
+export type CityIconKey = 'cafe' | 'bakery' | 'library' | 'clinic' | 'idol' | 'press' | 'police' | 'church';
 
 export interface DispatchJobSpec {
   id: DispatchJobId;
@@ -47,19 +49,6 @@ export interface DispatchJobSpec {
 
 /** Optional full 2D city map illustration URL; leave empty to use the built-in porcelain blueprint SVG. */
 export const CITY_MAP_BG_URL = '';
-
-export const PARK_HUB_NODE = {
-  id: '拌面园区' as const,
-  returnRoom: '办公区' as const,
-  title: '拌面园区',
-  subtitle: '训练公司大本营',
-  shortDesc: '位于城郊的专属训练园区，点击可返回室内四层平面图。',
-  mapX: 16,
-  mapY: 76,
-  accentHex: '#2b6cb0',
-  icon: 'park' as CityIconKey,
-  imageUrl: '',
-};
 
 export const DISPATCH_JOBS: readonly DispatchJobSpec[] = [
   {
@@ -94,7 +83,7 @@ export const DISPATCH_JOBS: readonly DispatchJobSpec[] = [
     clashTraits: ['傲慢', '高冷'],
     fitHint: '适合护食、天然呆、贪玩、嘴硬心软等吃货软萌性格',
     mapX: 30,
-    mapY: 54,
+    mapY: 53,
     accentHex: '#d9934c',
     icon: 'bakery',
   },
@@ -135,6 +124,24 @@ export const DISPATCH_JOBS: readonly DispatchJobSpec[] = [
     icon: 'clinic',
   },
   {
+    id: 'church',
+    title: '教堂见习修女',
+    location: '圣洁静谧教堂',
+    difficulty: '进阶',
+    category: '祈福侍奉',
+    uniformStyle: '清纯修女风',
+    shortDesc: '彩绘花窗与柔暖烛光笼罩的静谧教堂，负责整理圣坛、倾听忏悔与照看花圃，圣洁又带着隐秘反差感。',
+    fitMode: 'personality',
+    idealTraits: ['沉重', '懦弱', '容易受惊', '嘴硬心软', '心机'],
+    goodTraits: ['高冷', '阴沉', '黏人', '天然呆'],
+    clashTraits: ['调皮', '贪玩'],
+    fitHint: '适合沉重、懦弱、容易受惊、嘴硬心软或暗藏小心思的性格',
+    mapX: 19,
+    mapY: 77,
+    accentHex: '#7d8ec7',
+    icon: 'church',
+  },
+  {
     id: 'idol_stage',
     title: '霓虹街区小偶像',
     location: '霓虹星光舞台',
@@ -148,7 +155,7 @@ export const DISPATCH_JOBS: readonly DispatchJobSpec[] = [
     clashTraits: ['阴沉', '懦弱', '容易受惊'],
     fitHint: '适合开朗、傲娇、傲慢、好胜、调皮等爱表现性格',
     mapX: 73,
-    mapY: 24,
+    mapY: 23,
     accentHex: '#9b74dc',
     icon: 'idol',
   },
@@ -211,8 +218,8 @@ const TRAIT_ALIASES: ReadonlyArray<[RegExp, string]> = [
   [/元气|热情|活泼|阳光|爽朗/u, '开朗'],
   [/阴郁|内向|孤僻|寡言|安静/u, '阴沉'],
   [/冷静|清冷|淡漠|理性|帅气|干练/u, '高冷'],
-  [/温柔|体贴|善良|细心|贤惠|软糯/u, '嘴硬心软'],
-  [/胆小|腼腆|怕生|怯懦|自卑/u, '懦弱'],
+  [/温柔|体贴|善良|细心|贤惠|软糯|虔诚|清纯/u, '嘴硬心软'],
+  [/胆小|腼腆|怕生|怯懦|自卑|乖巧/u, '懦弱'],
   [/害羞|敏感|易惊|受惊/u, '容易受惊'],
   [/呆萌|迷糊|憨厚|单纯|天然/u, '天然呆'],
   [/病娇|执拗|偏执|深沉/u, '沉重'],
@@ -325,7 +332,6 @@ export function recommendBestJob(member: { 性格: string; _战力: number }): D
   for (const job of DISPATCH_JOBS) {
     const res = evaluateJobFit(member, job.id);
     const tierWeight = res.tier === '如鱼得水' ? 100 : res.tier === '充实工作' ? 50 : 0;
-    // Slight preference for personality-matched roles on ties so every trait lands in its thematic job first.
     const rank = tierWeight + res.score * 5 + (job.fitMode === 'personality' ? 1 : 0);
     if (rank > bestRank) {
       bestRank = rank;
@@ -347,6 +353,9 @@ export function normalizeCityLocation(raw: string): CityLocation | null {
   if (trimmed.includes('甜品') || trimmed.includes('烘焙') || trimmed.includes('面包')) return '街角甜品烘焙屋';
   if (trimmed.includes('图书') || trimmed.includes('司书') || trimmed.includes('书馆')) return '市立静谧图书馆';
   if (trimmed.includes('诊所') || trimmed.includes('医院') || trimmed.includes('护士')) return '仁心社区诊所';
+  if (trimmed.includes('教堂') || trimmed.includes('修女') || trimmed.includes('礼拜') || trimmed.includes('圣坛')) {
+    return '圣洁静谧教堂';
+  }
   if (trimmed.includes('偶像') || trimmed.includes('舞台') || trimmed.includes('剧场')) return '霓虹星光舞台';
   if (trimmed.includes('报社') || trimmed.includes('融媒') || trimmed.includes('记者')) return '都市融媒报社';
   if (trimmed.includes('警署') || trimmed.includes('警局') || trimmed.includes('警察')) return '中心治安警署';
