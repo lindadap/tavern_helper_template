@@ -120,20 +120,13 @@ export async function requestArenaBattle(
   }
 
   // Flip battle flag & arena location on latest floor before triggering AI as double insurance alongside <ArenaBattleEvent>.
+  // Keep 吕青青.在场 untouched on the previous AI floor so off-stage floors never retroactively pop open her panel;
+  // EJS worldbooks wake up Lvqingqing directly from <ArenaBattleEvent> via getChatMessages(-1, -1, 'user').
   if (typeof getCurrentMessageId === 'function' && typeof updateVariablesWith === 'function') {
     const messageId = getCurrentMessageId();
-    const trimmedInput = playerActionInput.trim();
-    const lqqMentioned =
-      trimmedInput.includes('吕青青') || trimmedInput.includes('青青') || trimmedInput.includes('吕布');
-    const rosterMentioned = Object.keys(data.名册).some(name => trimmedInput.includes(name));
-    const lqqJoinsArena = lqqMentioned || (!rosterMentioned && data.吕青青.在场);
-
     const nextData = Schema.parse({
       ...data,
       系统: { ...data.系统, 玩家位置: '训练场/斗兽场', 战斗中: true, _战斗静止计数: 0 },
-      吕青青: lqqJoinsArena
-        ? { ...data.吕青青, 在场: true, 位置: '训练场/斗兽场' }
-        : data.吕青青,
     });
     await updateVariablesWith(
       vars => {
