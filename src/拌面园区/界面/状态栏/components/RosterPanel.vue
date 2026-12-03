@@ -130,16 +130,6 @@ function emblemStyle(colorName: string) {
                 <span class="meta-chip chip-loc">{{ member.位置 }}</span>
                 <span v-if="member.当前职业" class="meta-chip chip-job">{{ member.当前职业 }}</span>
               </div>
-
-              <button
-                v-if="canEdit"
-                type="button"
-                class="op-btn"
-                :disabled="busy || member.位置 === '调教室'"
-                @click="emit('open-dispatch', 'out')"
-              >
-                {{ member.位置 === '调教室' ? '调教中' : '去外派' }}
-              </button>
             </div>
 
             <p class="member-brief">{{ member.简介 }}</p>
@@ -154,13 +144,25 @@ function emblemStyle(colorName: string) {
               <span>{{ member.服装风格 }}</span>
             </p>
 
-            <div class="stat-pills">
-              <span class="stat-pill pill-obedience">
-                驯服 · {{ member.$驯服阶段 }} {{ member.服从度 }}
-              </span>
-              <span class="stat-pill pill-trust">
-                信任 · {{ member.$信任阶段 }} {{ member.好感度 }}
-              </span>
+            <div class="member-foot">
+              <div class="stat-pills">
+                <span class="stat-pill pill-obedience">
+                  驯服 · {{ member.$驯服阶段 }} {{ member.服从度 }}
+                </span>
+                <span class="stat-pill pill-trust">
+                  信任 · {{ member.$信任阶段 }} {{ member.好感度 }}
+                </span>
+              </div>
+
+              <button
+                v-if="canEdit"
+                type="button"
+                class="op-btn card-op-btn"
+                :disabled="busy || member.位置 === '调教室'"
+                @click="emit('open-dispatch', 'out')"
+              >
+                {{ member.位置 === '调教室' ? '调教中' : '去外派' }}
+              </button>
             </div>
           </div>
         </article>
@@ -185,16 +187,6 @@ function emblemStyle(colorName: string) {
                 <span class="meta-chip chip-loc">{{ member.工作地点 }}</span>
                 <span class="meta-chip">{{ member.岗位适配度 }}</span>
               </div>
-
-              <button
-                v-if="canEdit"
-                type="button"
-                class="op-btn op-recall"
-                :disabled="busy"
-                @click="emit('open-dispatch', 'recall')"
-              >
-                收回园区
-              </button>
             </div>
 
             <p class="member-brief">{{ member.简介 }}</p>
@@ -207,13 +199,25 @@ function emblemStyle(colorName: string) {
               <span>{{ member.服装风格 }}</span>
             </p>
 
-            <div class="stat-pills">
-              <span class="stat-pill pill-obedience">
-                驯服 · {{ member.$驯服阶段 }} {{ member.服从度 }}
-              </span>
-              <span class="stat-pill pill-trust">
-                信任 · {{ member.$信任阶段 }} {{ member.好感度 }}
-              </span>
+            <div class="member-foot">
+              <div class="stat-pills">
+                <span class="stat-pill pill-obedience">
+                  驯服 · {{ member.$驯服阶段 }} {{ member.服从度 }}
+                </span>
+                <span class="stat-pill pill-trust">
+                  信任 · {{ member.$信任阶段 }} {{ member.好感度 }}
+                </span>
+              </div>
+
+              <button
+                v-if="canEdit"
+                type="button"
+                class="op-btn op-recall card-op-btn"
+                :disabled="busy"
+                @click="emit('open-dispatch', 'recall')"
+              >
+                收回园区
+              </button>
             </div>
           </div>
         </article>
@@ -521,11 +525,24 @@ function emblemStyle(colorName: string) {
   opacity: 0.6;
 }
 
+.member-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-top: 2px;
+}
+
 .stat-pills {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 2px;
+}
+
+.card-op-btn {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .stat-pill {

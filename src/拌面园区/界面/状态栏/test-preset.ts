@@ -1,10 +1,21 @@
 import { Schema } from '../../schema';
+import {
+  createInitialParkFame,
+  DEFAULT_FAME_SEED,
+  FAME_KEY,
+  settleParkFameForDay,
+  type ParkFameState,
+} from '../../park-fame';
 import { ARCHIVE_KEY, sanitizeArchive, type RosterArchiveMap } from './roster-archive';
 
 export const TEST_PRESET_MARKER = '<BanmianTestPreset/>';
 export const TEST_PRESET_FLAG_KEY = 'banmian_test_preset_applied';
 
-export function createTestPresetState(): { statData: Schema; archive: RosterArchiveMap } {
+export function createTestPresetState(): {
+  statData: Schema;
+  archive: RosterArchiveMap;
+  fame: ParkFameState;
+} {
   const statData = Schema.parse({
     系统: {
       天数: 18,
@@ -223,7 +234,14 @@ export function createTestPresetState(): { statData: Schema; archive: RosterArch
     },
   });
 
-  return { statData, archive };
+  const fame = settleParkFameForDay(
+    createInitialParkFame(DEFAULT_FAME_SEED),
+    statData.系统.天数,
+    archive,
+    DEFAULT_FAME_SEED,
+  ).state;
+
+  return { statData, archive, fame };
 }
 
 /**
@@ -247,7 +265,7 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
   const currentDay = Number(msgVars?.stat_data?.系统?.天数 ?? 1);
 
   if (isTestGreeting && (!alreadyApplied || currentDay === 1)) {
-    const { statData, archive } = createTestPresetState();
+    const { statData, archive, fame } = createTestPresetState();
     await updateVariablesWith(
       vars => {
         vars.stat_data = statData;
@@ -258,6 +276,7 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
     await updateVariablesWith(
       vars => {
         vars[ARCHIVE_KEY] = archive;
+        vars[FAME_KEY] = fame;
         vars[TEST_PRESET_FLAG_KEY] = true;
         return vars;
       },
@@ -274,6 +293,7 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
     await updateVariablesWith(
       vars => {
         vars[ARCHIVE_KEY] = {};
+        vars[FAME_KEY] = createInitialParkFame();
         vars[TEST_PRESET_FLAG_KEY] = false;
         return vars;
       },

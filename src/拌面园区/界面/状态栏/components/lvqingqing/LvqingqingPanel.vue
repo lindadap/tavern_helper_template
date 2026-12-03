@@ -8,8 +8,10 @@ import VoiceCard from '../VoiceCard.vue';
 import SpecialButton from '../SpecialButton.vue';
 import CompanyMapPanel from '../CompanyMapPanel.vue';
 import RosterPanel from '../RosterPanel.vue';
+import FamePanel from '../FamePanel.vue';
 import ShapingMeter from './ShapingMeter.vue';
 import type { RolledHeteromorph } from '../../../../heteromorph-pool';
+import type { ParkFameState } from '../../../../park-fame';
 import type { MapOccupant } from '../../map-data';
 import type { RosterArchiveMap } from '../../roster-archive';
 import type { DispatchAssignment } from '../../dispatch';
@@ -23,6 +25,7 @@ const props = defineProps<{
   occupants: MapOccupant[];
   roster: Record<string, RosterMember>;
   archive: RosterArchiveMap;
+  fame: ParkFameState;
   mapBusy: boolean;
   mapNotice: string;
   rosterNotice: string;
@@ -119,6 +122,12 @@ const stageLine = computed(() => ({
       :can-edit="canEditMap"
       :notice="rosterNotice"
       @open-dispatch="handleOpenDispatch"
+    />
+
+    <FamePanel
+      :day="day"
+      :fame="fame"
+      :archive="archive"
     />
   </section>
 </template>

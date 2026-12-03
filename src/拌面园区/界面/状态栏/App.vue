@@ -15,6 +15,14 @@ import {
 import { applyMapTravelState, buildMapTravelPrompt, sendMapTravelPrompt } from './map-travel';
 import { Schema, type MapLocation } from '../../schema';
 import { resolveImpressionColorHex, type RolledHeteromorph } from '../../heteromorph-pool';
+import {
+  DEFAULT_FAME_SEED,
+  generateRandomFameSeed,
+  readParkFame,
+  settleParkFameForDay,
+  writeParkFame,
+  type ParkFameState,
+} from '../../park-fame';
 import type { MapOccupant } from './map-data';
 import { readRosterArchive, writeRosterArchive, type RosterArchiveMap } from './roster-archive';
 
@@ -24,6 +32,10 @@ const preview = props.source === 'preview' ? ref<Schema>(resolvePreviewData()) :
 const data = computed(() => store?.data ?? preview!.value);
 
 const archive = ref<RosterArchiveMap>(readRosterArchive(props.source));
+const rawFame = ref<ParkFameState>(readParkFame(props.source).state);
+const fame = computed<ParkFameState>(
+  () => settleParkFameForDay(rawFame.value, data.value.系统.天数, archive.value, rawFame.value.seed).state,
+);
 const message = ref('');
 const pending = ref(false);
 const mapBusy = ref(false);
@@ -39,12 +51,37 @@ function checkIsLatestFloor() {
 const canEditMap = ref(checkIsLatestFloor());
 let floorTimer: ReturnType<typeof setInterval> | undefined;
 
+async function ensureFamePersistedOnLatestFloor() {
+  if (props.source !== 'tavern' || !canEditMap.value) return;
+  const loaded = readParkFame('tavern');
+  const seed = loaded.exists ? loaded.state.seed : generateRandomFameSeed();
+  const res = settleParkFameForDay(loaded.exists ? loaded.state : undefined, data.value.系统.天数, archive.value, seed);
+  rawFame.value = res.state;
+  if (!loaded.exists || res.changed) {
+    await writeParkFame('tavern', res.state);
+  }
+}
+
 onMounted(() => {
   if (props.source === 'tavern') {
+    void ensureFamePersistedOnLatestFloor();
     floorTimer = setInterval(() => {
       canEditMap.value = checkIsLatestFloor();
       archive.value = readRosterArchive(props.source);
+      const loadedFame = readParkFame(props.source);
+      if (loadedFame.exists) {
+        rawFame.value = loadedFame.state;
+      } else if (canEditMap.value) {
+        void ensureFamePersistedOnLatestFloor();
+      }
     }, 2000);
+  } else {
+    rawFame.value = settleParkFameForDay(
+      undefined,
+      data.value.系统.天数,
+      archive.value,
+      DEFAULT_FAME_SEED,
+    ).state;
   }
 });
 
@@ -251,6 +288,7 @@ async function advance() {
     :occupants="occupants"
     :roster="data.名册"
     :archive="archive"
+    :fame="fame"
     :map-busy="mapBusy"
     :map-notice="mapNotice"
     :roster-notice="rosterNotice"

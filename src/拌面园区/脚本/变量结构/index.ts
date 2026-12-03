@@ -1,6 +1,11 @@
 import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js';
 import { Schema, type OutpostDelta } from '../../schema';
 import {
+  FAME_KEY,
+  generateRandomFameSeed,
+  settleParkFameForDay,
+} from '../../park-fame';
+import {
   applyOutpostUpdatesToArchive,
   ARCHIVE_KEY,
   sanitizeArchive,
@@ -28,24 +33,44 @@ function readRecentMessagePair(): { lastAiMessage: string; lastUserMessage: stri
   }
 }
 
-async function mergeOutpostUpdatesToChatArchive(changes: Record<string, OutpostDelta>) {
-  if (Object.keys(changes).length === 0) return;
+async function syncChatSidecars(changes: Record<string, OutpostDelta>, currentDay: number) {
   if (typeof getVariables !== 'function' || typeof updateVariablesWith !== 'function') return;
   try {
     const vars = getVariables({ type: 'chat' }) as Record<string, unknown> | undefined;
     const currentArchive = sanitizeArchive(vars?.[ARCHIVE_KEY]);
-    const { nextArchive, changedNames } = applyOutpostUpdatesToArchive(currentArchive, changes);
-    if (changedNames.length === 0) return;
+    const hasOutpostChanges = Object.keys(changes).length > 0;
+    const { nextArchive, changedNames } = hasOutpostChanges
+      ? applyOutpostUpdatesToArchive(currentArchive, changes)
+      : { nextArchive: currentArchive, changedNames: [] as string[] };
+
+    const safeDay = Number.isFinite(currentDay) && currentDay >= 1 ? Math.floor(currentDay) : 1;
+    const fameRes = settleParkFameForDay(vars?.[FAME_KEY], safeDay, nextArchive, generateRandomFameSeed());
+
+    if (changedNames.length === 0 && !fameRes.changed) return;
+
     await updateVariablesWith(
       chatVars => {
-        chatVars[ARCHIVE_KEY] = nextArchive;
+        if (changedNames.length > 0) {
+          chatVars[ARCHIVE_KEY] = nextArchive;
+        }
+        if (fameRes.changed) {
+          chatVars[FAME_KEY] = fameRes.state;
+        }
         return chatVars;
       },
       { type: 'chat' },
     );
-    console.info(`[拌面园区] 已将外勤互动进展自动回写冷库: ${changedNames.join('、')}`);
+    if (changedNames.length > 0) {
+      console.info(`[拌面园区] 已将外勤互动进展自动回写冷库: ${changedNames.join('、')}`);
+    }
+    if (fameRes.newlySettled.length > 0) {
+      const gained = fameRes.newlySettled.reduce((sum, r) => sum + r.gain, 0);
+      console.info(
+        `[拌面园区] 已完成 5 日名气结算（第${fameRes.state.lastSettledDay}天）：本次提升 ${gained} 名，当前第 ${fameRes.state.rank} 名（${fameRes.state.tier}）`,
+      );
+    }
   } catch (error) {
-    console.error('[拌面园区] 外勤冷库回写失败', error);
+    console.error('[拌面园区] 聊天级扩展数据同步失败', error);
   }
 }
 
@@ -58,9 +83,8 @@ async function start() {
       lastAiMessage,
       lastUserMessage,
     });
-    if (Object.keys(outpostChanges).length > 0) {
-      void mergeOutpostUpdatesToChatArchive(outpostChanges);
-    }
+    const currentDay = Number(variables?.stat_data?.系统?.天数 ?? 1);
+    void syncChatSidecars(outpostChanges, currentDay);
   });
   console.info('[拌面园区] 单角色变量结构已注册');
 }
