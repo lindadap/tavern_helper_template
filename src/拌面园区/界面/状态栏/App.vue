@@ -23,6 +23,13 @@ import {
   writeParkFame,
   type ParkFameState,
 } from '../../park-fame';
+import {
+  getHeroineLockState,
+  resolveLvqingqingStage,
+  type StoryMilestoneMeta,
+  type StoryMilestonesMap,
+} from '../../story-milestones';
+import { executeStoryMilestone, readChatStoryMilestones } from './story-scripts';
 import type { MapOccupant } from './map-data';
 import { readRosterArchive, writeRosterArchive, type RosterArchiveMap } from './roster-archive';
 
@@ -31,16 +38,12 @@ const store = props.source === 'tavern' ? useDataStore() : undefined;
 const preview = props.source === 'preview' ? ref<Schema>(resolvePreviewData()) : undefined;
 const data = computed(() => store?.data ?? preview!.value);
 
-const archive = ref<RosterArchiveMap>(readRosterArchive(props.source));
-const rawFame = ref<ParkFameState>(readParkFame(props.source).state);
-const fame = computed<ParkFameState>(
-  () => settleParkFameForDay(rawFame.value, data.value.系统.天数, archive.value, rawFame.value.seed).state,
-);
-const message = ref('');
-const pending = ref(false);
-const mapBusy = ref(false);
-const mapNotice = ref('');
-const rosterNotice = ref('');
+function readCurrentFloorId(): number {
+  if (props.source !== 'tavern') return 0;
+  if (typeof getCurrentMessageId !== 'function') return 0;
+  const id = Number(getCurrentMessageId());
+  return Number.isFinite(id) && id >= 0 ? id : 0;
+}
 
 function checkIsLatestFloor() {
   if (props.source === 'preview') return true;
@@ -48,13 +51,74 @@ function checkIsLatestFloor() {
   return getCurrentMessageId() === getLastMessageId();
 }
 
+function readLatestFloorId(): number | undefined {
+  if (props.source !== 'tavern') return undefined;
+  if (typeof getLastMessageId !== 'function') return undefined;
+  const id = Number(getLastMessageId());
+  return Number.isFinite(id) && id >= 0 ? id : undefined;
+}
+
+const floorId = readCurrentFloorId();
+const latestFloorId = ref<number | undefined>(readLatestFloorId());
 const canEditMap = ref(checkIsLatestFloor());
+const archive = ref<RosterArchiveMap>(readRosterArchive(props.source));
+const milestones = ref<StoryMilestonesMap>(readChatStoryMilestones(props.source));
+const initialFameLoaded = readParkFame(props.source);
+const initialFameSeed =
+  props.source === 'tavern'
+    ? (initialFameLoaded.exists
+        ? initialFameLoaded.state.seed
+        : canEditMap.value
+          ? generateRandomFameSeed()
+          : DEFAULT_FAME_SEED)
+    : DEFAULT_FAME_SEED;
+const rawFame = ref<ParkFameState>(
+  initialFameLoaded.exists
+    ? initialFameLoaded.state
+    : settleParkFameForDay(undefined, data.value.系统.天数, archive.value, initialFameSeed).state,
+);
+const fame = computed<ParkFameState>(
+  () => settleParkFameForDay(rawFame.value, data.value.系统.天数, archive.value, rawFame.value.seed).state,
+);
+const milestoneViewCtx = computed(() => ({
+  currentFloorId: props.source === 'tavern' ? floorId : undefined,
+  latestFloorId: latestFloorId.value,
+}));
+const effectiveLvqingqingStage = computed(() =>
+  resolveLvqingqingStage(
+    data.value.吕青青.塑形度,
+    data.value.吕青青.爱恋确认,
+    milestones.value,
+    milestoneViewCtx.value,
+  ),
+);
+const lvqingqingLockState = computed(() =>
+  getHeroineLockState(
+    '吕青青',
+    data.value.吕青青.塑形度,
+    data.value.吕青青.爱恋确认,
+    milestones.value,
+    milestoneViewCtx.value,
+  ),
+);
+const pendingMilestones = computed<StoryMilestoneMeta[]>(() => {
+  const list: StoryMilestoneMeta[] = [];
+  if (lvqingqingLockState.value.status === 'ready' && lvqingqingLockState.value.milestone) {
+    list.push(lvqingqingLockState.value.milestone);
+  }
+  return list;
+});
+const message = ref('');
+const pending = ref(false);
+const mapBusy = ref(false);
+const mapNotice = ref('');
+const rosterNotice = ref('');
 let floorTimer: ReturnType<typeof setInterval> | undefined;
 
 async function ensureFamePersistedOnLatestFloor() {
   if (props.source !== 'tavern' || !canEditMap.value) return;
   const loaded = readParkFame('tavern');
-  const seed = loaded.exists ? loaded.state.seed : generateRandomFameSeed();
+  const seed = loaded.exists ? loaded.state.seed : rawFame.value.seed;
   const res = settleParkFameForDay(loaded.exists ? loaded.state : undefined, data.value.系统.天数, archive.value, seed);
   rawFame.value = res.state;
   if (!loaded.exists || res.changed) {
@@ -66,8 +130,10 @@ onMounted(() => {
   if (props.source === 'tavern') {
     void ensureFamePersistedOnLatestFloor();
     floorTimer = setInterval(() => {
+      latestFloorId.value = readLatestFloorId();
       canEditMap.value = checkIsLatestFloor();
       archive.value = readRosterArchive(props.source);
+      milestones.value = readChatStoryMilestones(props.source);
       const loadedFame = readParkFame(props.source);
       if (loadedFame.exists) {
         rawFame.value = loadedFame.state;
@@ -268,12 +334,46 @@ async function advance() {
   if (pending.value) return;
   pending.value = true;
   try {
-    message.value = await requestTimeAdvance(props.source, data.value);
+    message.value = await requestTimeAdvance(props.source, data.value, effectiveLvqingqingStage.value);
   } catch (error) {
     console.error(error);
     message.value = '发送失败，请检查聊天记录后重试。';
   } finally {
     pending.value = false;
+  }
+}
+
+async function handleTriggerMilestone(milestoneId: string) {
+  if (pending.value || mapBusy.value) return;
+  canEditMap.value = checkIsLatestFloor();
+  if (!canEditMap.value) {
+    message.value = '仅最新楼层可开启专属剧情。';
+    return;
+  }
+  pending.value = true;
+  mapBusy.value = true;
+  try {
+    const res = await executeStoryMilestone(
+      props.source,
+      milestoneId,
+      data.value,
+      milestones.value,
+      archive.value,
+    );
+    milestones.value = res.nextMilestones;
+    if (props.source === 'preview') {
+      preview!.value = res.nextData;
+    } else {
+      latestFloorId.value = readLatestFloorId();
+      canEditMap.value = checkIsLatestFloor();
+    }
+    message.value = res.notice;
+  } catch (error) {
+    console.error('[拌面园区]', error);
+    message.value = '专属剧情开启失败，请重试。';
+  } finally {
+    pending.value = false;
+    mapBusy.value = false;
   }
 }
 </script>
@@ -284,16 +384,22 @@ async function advance() {
     :day="data.系统.天数"
     :time-slot="data.系统.时段"
     :heroine="data.吕青青"
+    :effective-stage="effectiveLvqingqingStage"
+    :heroine-lock-state="lvqingqingLockState"
+    :pending-milestones="pendingMilestones"
+    :action-busy="pending || mapBusy"
     :player-location="data.系统.玩家位置"
     :occupants="occupants"
     :roster="data.名册"
     :archive="archive"
     :fame="fame"
+    :floor-id="floorId"
     :map-busy="mapBusy"
     :map-notice="mapNotice"
     :roster-notice="rosterNotice"
     :can-edit-map="canEditMap"
     @special-event="advance"
+    @trigger-milestone="handleTriggerMilestone"
     @start-battle="startArenaBattle"
     @dispatch-out="handleDispatchOut"
     @dispatch-recall="handleDispatchRecall"

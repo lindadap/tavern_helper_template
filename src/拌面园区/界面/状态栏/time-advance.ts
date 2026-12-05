@@ -17,14 +17,18 @@ function readHistory(): AdvanceHistory {
   };
 }
 
-export async function requestTimeAdvance(source: 'tavern' | 'preview', data: Schema) {
+export async function requestTimeAdvance(
+  source: 'tavern' | 'preview',
+  data: Schema,
+  effectiveStage?: Schema['吕青青']['$阶段'],
+) {
   if (source === 'preview') return '预览模式不会发送消息。';
 
   const { prompt, nextHistory } = pickAdvanceEvent(
     {
       day: data.系统.天数,
       shaping: data.吕青青.塑形度,
-      stage: data.吕青青.$阶段,
+      stage: effectiveStage ?? data.吕青青.$阶段,
       roster: data.名册,
     },
     readHistory(),

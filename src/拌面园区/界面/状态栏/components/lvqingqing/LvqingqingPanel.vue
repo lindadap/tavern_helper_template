@@ -15,17 +15,23 @@ import type { ParkFameState } from '../../../../park-fame';
 import type { MapOccupant } from '../../map-data';
 import type { RosterArchiveMap } from '../../roster-archive';
 import type { DispatchAssignment } from '../../dispatch';
+import type { HeroineLockState, StoryMilestoneMeta } from '../../../../story-milestones';
 
 const props = defineProps<{
   playerName: string;
   day: number;
   timeSlot: TimeSlot;
   heroine: Schema['吕青青'];
+  effectiveStage?: Schema['吕青青']['$阶段'];
+  heroineLockState?: HeroineLockState;
+  pendingMilestones?: StoryMilestoneMeta[];
+  actionBusy?: boolean;
   playerLocation: MapLocation;
   occupants: MapOccupant[];
   roster: Record<string, RosterMember>;
   archive: RosterArchiveMap;
   fame: ParkFameState;
+  floorId?: number;
   mapBusy: boolean;
   mapNotice: string;
   rosterNotice: string;
@@ -34,6 +40,7 @@ const props = defineProps<{
 
 defineEmits<{
   'special-event': [];
+  'trigger-milestone': [milestoneId: string];
   'start-battle': [payload: { fighterInput: string; opponent: RolledHeteromorph }];
   'dispatch-out': [payload: { assignments: DispatchAssignment[]; note: string }];
   'dispatch-recall': [payload: { names: string[]; note: string }];
@@ -49,13 +56,29 @@ import { PORTRAITS } from '../../portraits';
 
 // Extensible active-heroine check: only render heroine status block when at least one heroine is on-stage.
 const hasActiveHeroine = computed(() => props.heroine.在场 === true);
+const shownStage = computed(() => props.effectiveStage ?? props.heroine.$阶段);
+const lvqingqingPendingThreshold = computed(
+  () =>
+    props.heroineLockState?.milestone?.threshold ??
+    (props.pendingMilestones ?? []).find(m => m.heroineId === '吕青青')?.threshold ??
+    null,
+);
+const lvqingqingLockStatus = computed<'none' | 'waiting_prereq' | 'ready'>(
+  () => props.heroineLockState?.status ?? (lvqingqingPendingThreshold.value != null ? 'ready' : 'none'),
+);
+const lvqingqingLockLabel = computed(() => {
+  if (lvqingqingLockStatus.value === 'waiting_prereq') {
+    return props.heroineLockState?.milestone?.prerequisiteHint ?? '待确认爱恋';
+  }
+  return '待突破';
+});
 
 const stageLine = computed(() => ({
   宠物期: '青青是主人的宠物，理所当然要被宠爱的宠物',
   暧昧期: '青青。。不知道自己是不是宠物。',
   恋爱期: '青青想要成为心爱之人的心爱之人',
   妻子期: '青青是老公的老婆，理所当然要被宠爱的老婆。',
-})[props.heroine.$阶段]);
+})[shownStage.value]);
 </script>
 
 <template>
@@ -63,7 +86,7 @@ const stageLine = computed(() => ({
     class="lq-root"
     :class="{ 'is-compact': !hasActiveHeroine }"
     :data-emotion="hasActiveHeroine ? heroine.情绪 : '平静'"
-    :data-stage="hasActiveHeroine ? heroine.$阶段 : '宠物期'"
+    :data-stage="hasActiveHeroine ? shownStage : '宠物期'"
   >
     <div class="aurora a1" aria-hidden="true"></div>
     <div class="aurora a2" aria-hidden="true"></div>
@@ -74,7 +97,7 @@ const stageLine = computed(() => ({
       :player-name="playerName"
       :day="day"
       :time-slot="timeSlot"
-      :stage="heroine.$阶段"
+      :stage="shownStage"
       :present="hasActiveHeroine"
       heroine-name="吕青青"
     />
@@ -83,10 +106,22 @@ const stageLine = computed(() => ({
       <div class="portrait-zone">
         <span class="halo" aria-hidden="true"></span>
         <span class="halo halo-2" aria-hidden="true"></span>
-        <PortraitStage :emotion="heroine.情绪" :portraits="PORTRAITS" heroine-name="吕青青" />
+        <PortraitStage
+          :emotion="heroine.情绪"
+          :portraits="PORTRAITS"
+          heroine-name="吕青青"
+          :floor-id="floorId ?? 0"
+          :chat-seed="fame.seed"
+        />
       </div>
 
-      <ShapingMeter :value="heroine.塑形度" :stage="heroine.$阶段" />
+      <ShapingMeter
+        :value="heroine.塑形度"
+        :stage="shownStage"
+        :pending-threshold="lvqingqingPendingThreshold"
+        :lock-status="lvqingqingLockStatus"
+        :lock-label="lvqingqingLockLabel"
+      />
 
       <div class="info-row">
         <EmotionCard :emotion="heroine.情绪" />
@@ -96,7 +131,12 @@ const stageLine = computed(() => ({
       <p class="card stage-line">{{ stageLine }}</p>
     </main>
 
-    <SpecialButton @trigger="$emit('special-event')" />
+    <SpecialButton
+      :pending-milestones="pendingMilestones"
+      :busy="actionBusy"
+      @trigger="$emit('special-event')"
+      @trigger-milestone="$emit('trigger-milestone', $event)"
+    />
 
     <CompanyMapPanel
       ref="mapPanelRef"

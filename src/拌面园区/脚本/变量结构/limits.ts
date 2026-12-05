@@ -12,6 +12,11 @@ import {
   type OutpostDelta,
   type TimeSlot,
 } from '../../schema';
+import {
+  clampHeroineProgressWithLocks,
+  resolveLvqingqingStage,
+  type StoryMilestonesMap,
+} from '../../story-milestones';
 
 export function clampShapingChange(previous: number, proposed: number) {
   return Math.max(0, Math.min(300, Math.max(previous - 5, Math.min(previous + 7, proposed))));
@@ -21,6 +26,8 @@ export interface PostUpdateContext {
   lastAiMessage?: string;
   lastUserMessage?: string;
   rng?: () => number;
+  unlockedMilestones?: StoryMilestonesMap;
+  latestFloorId?: number;
 }
 
 export interface PostUpdateResult {
@@ -61,14 +68,34 @@ export function applyPostUpdateRules(
   if (!nextStat || typeof nextStat !== 'object') return { outpostChanges };
   const rng = ctx.rng ?? Math.random;
 
-  // 1. Lvqingqing shaping clamp & stage derivation
+  // 1. Lvqingqing shaping clamp (with milestone stage locks) & stage derivation
   const heroine = nextStat.吕青青;
   const prevHeroine = prevStat?.吕青青;
   const beforeShaping = Number(prevHeroine?.塑形度);
+  const unlockedMilestones = ctx.unlockedMilestones ?? {};
+  const milestoneCtx = { latestFloorId: ctx.latestFloorId };
   if (heroine && typeof heroine === 'object') {
     if (Number.isFinite(beforeShaping) && Number.isFinite(Number(heroine.塑形度))) {
-      heroine.塑形度 = clampShapingChange(beforeShaping, Number(heroine.塑形度));
-      heroine.$阶段 = stageOf(heroine.塑形度, heroine.爱恋确认 === true);
+      heroine.塑形度 = clampHeroineProgressWithLocks(
+        '吕青青',
+        beforeShaping,
+        Number(heroine.塑形度),
+        unlockedMilestones,
+        milestoneCtx,
+      );
+      heroine.$阶段 = resolveLvqingqingStage(
+        heroine.塑形度,
+        heroine.爱恋确认 === true,
+        unlockedMilestones,
+        milestoneCtx,
+      );
+    } else if (Number.isFinite(Number(heroine.塑形度))) {
+      heroine.$阶段 = resolveLvqingqingStage(
+        Number(heroine.塑形度),
+        heroine.爱恋确认 === true,
+        unlockedMilestones,
+        milestoneCtx,
+      );
     }
     if (typeof heroine.位置 === 'string') {
       heroine.位置 = normalizeMapLocation(heroine.位置);

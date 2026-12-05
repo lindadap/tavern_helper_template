@@ -263,6 +263,39 @@ export const RosterMemberSchema = z.object({
 
 export type RosterMember = z.output<typeof RosterMemberSchema>;
 
+export const DEFAULT_INITIAL_ROSTER: Record<string, z.input<typeof RosterMemberSchema>> = {
+  小倩: {
+    种族: '狐娘',
+    性格: '黏人、心机、调皮',
+    外貌: '赤狐特征，正常身高、身材匀称柔软、C罩杯、美艳娇俏系，狐耳灵敏泛粉，蓬松红棕大狐尾总爱缠人撒娇',
+    印象颜色: '浅樱粉',
+    服装风格: '慵懒睡衣开衫风',
+    当前职业: '',
+    工作地点: '',
+    岗位适配度: '',
+    简介: '爱撒娇爱耍小聪明的狐娘，惯会甜言蜜语讨要零食，被拆穿就装无辜，是可可的欢喜冤家。',
+    位置: '办公区',
+    好感度: 35,
+    服从度: 70,
+    _战力: 42,
+  },
+  可可: {
+    种族: '犬娘',
+    性格: '开朗、天然呆、黏人',
+    外貌: '金毛犬特征，正常身高、丰满娇软、E罩杯、元气甜妹系，胸前饱满沉甸甸，凑近闻东西或扑人时宽松领口总傻乎乎险些走光',
+    印象颜色: '琥珀金',
+    服装风格: '宽松居家针织风',
+    当前职业: '',
+    工作地点: '',
+    岗位适配度: '',
+    简介: '精力过剩的犬娘，忠诚热情一根筋，看到什么都好奇地凑上去闻，和小倩是欢喜冤家。',
+    位置: '办公区',
+    好感度: 50,
+    服从度: 80,
+    _战力: 46,
+  },
+};
+
 export const OutpostDeltaSchema = z.object({
   好感度: z.coerce.number().optional(),
   服从度: z.coerce.number().optional(),
@@ -288,7 +321,7 @@ export const Schema = z.object({
     _战力: z.coerce.number().transform(v => Math.max(10, Math.min(100, Math.round(v)))).prefault(LVQINGQING_COMBAT_POWER),
     心声: z.string().trim().refine(s => !/\s/u.test(s) && Array.from(s).length >= 10 && Array.from(s).length <= 30, '心声必须为10至30个字符，不能包含空白').prefault('青青再也不想被丢出去了,能留在这里吗?'),
   }).prefault({}).transform(data => ({ ...data, $阶段: stageOf(data.塑形度, data.爱恋确认) })),
-  名册: z.record(z.string().trim().min(1), RosterMemberSchema).prefault({}),
+  名册: z.record(z.string().trim().min(1), RosterMemberSchema).prefault(DEFAULT_INITIAL_ROSTER),
   // Ephemeral write-back channel for city-dispatched heteromorph updates; pruned after merging into chat archive.
   外勤变更: z.record(z.string().trim().min(1), OutpostDeltaSchema).optional(),
 }).prefault({});

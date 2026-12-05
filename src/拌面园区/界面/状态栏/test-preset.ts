@@ -7,6 +7,11 @@ import {
   type ParkFameState,
 } from '../../park-fame';
 import { ARCHIVE_KEY, sanitizeArchive, type RosterArchiveMap } from './roster-archive';
+import {
+  createPresetMilestonesForLvqingqing,
+  STORY_MILESTONES_KEY,
+  type StoryMilestonesMap,
+} from '../../story-milestones';
 
 export const TEST_PRESET_MARKER = '<BanmianTestPreset/>';
 export const TEST_PRESET_FLAG_KEY = 'banmian_test_preset_applied';
@@ -15,6 +20,7 @@ export function createTestPresetState(): {
   statData: Schema;
   archive: RosterArchiveMap;
   fame: ParkFameState;
+  milestones: StoryMilestonesMap;
 } {
   const statData = Schema.parse({
     系统: {
@@ -241,7 +247,9 @@ export function createTestPresetState(): {
     DEFAULT_FAME_SEED,
   ).state;
 
-  return { statData, archive, fame };
+  const milestones = createPresetMilestonesForLvqingqing(statData.吕青青.塑形度, statData.系统.天数);
+
+  return { statData, archive, fame, milestones };
 }
 
 /**
@@ -265,7 +273,7 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
   const currentDay = Number(msgVars?.stat_data?.系统?.天数 ?? 1);
 
   if (isTestGreeting && (!alreadyApplied || currentDay === 1)) {
-    const { statData, archive, fame } = createTestPresetState();
+    const { statData, archive, fame, milestones } = createTestPresetState();
     await updateVariablesWith(
       vars => {
         vars.stat_data = statData;
@@ -277,6 +285,7 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
       vars => {
         vars[ARCHIVE_KEY] = archive;
         vars[FAME_KEY] = fame;
+        vars[STORY_MILESTONES_KEY] = milestones;
         vars[TEST_PRESET_FLAG_KEY] = true;
         return vars;
       },
@@ -294,6 +303,7 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
       vars => {
         vars[ARCHIVE_KEY] = {};
         vars[FAME_KEY] = createInitialParkFame();
+        vars[STORY_MILESTONES_KEY] = {};
         vars[TEST_PRESET_FLAG_KEY] = false;
         return vars;
       },

@@ -10,6 +10,12 @@ import {
   ARCHIVE_KEY,
   sanitizeArchive,
 } from '../../界面/状态栏/roster-archive';
+import {
+  pruneRewoundMilestones,
+  sanitizeStoryMilestones,
+  STORY_MILESTONES_KEY,
+  type StoryMilestonesMap,
+} from '../../story-milestones';
 import { applyPostUpdateRules } from './limits';
 
 function readRecentMessagePair(): { lastAiMessage: string; lastUserMessage: string } {
@@ -33,7 +39,30 @@ function readRecentMessagePair(): { lastAiMessage: string; lastUserMessage: stri
   }
 }
 
-async function syncChatSidecars(changes: Record<string, OutpostDelta>, currentDay: number) {
+function readCurrentMilestones(): {
+  milestones: StoryMilestonesMap;
+  latestFloorId?: number;
+  prunedChanged: boolean;
+} {
+  try {
+    const latestFloorId = typeof getLastMessageId === 'function' ? getLastMessageId() : undefined;
+    if (typeof getVariables !== 'function') {
+      return { milestones: {}, latestFloorId, prunedChanged: false };
+    }
+    const vars = getVariables({ type: 'chat' }) as Record<string, unknown> | undefined;
+    const raw = sanitizeStoryMilestones(vars?.[STORY_MILESTONES_KEY]);
+    const pruned = pruneRewoundMilestones(raw, latestFloorId);
+    return { milestones: pruned.next, latestFloorId, prunedChanged: pruned.changed };
+  } catch {
+    return { milestones: {}, latestFloorId: undefined, prunedChanged: false };
+  }
+}
+
+async function syncChatSidecars(
+  changes: Record<string, OutpostDelta>,
+  currentDay: number,
+  prunedMilestones?: StoryMilestonesMap,
+) {
   if (typeof getVariables !== 'function' || typeof updateVariablesWith !== 'function') return;
   try {
     const vars = getVariables({ type: 'chat' }) as Record<string, unknown> | undefined;
@@ -46,7 +75,7 @@ async function syncChatSidecars(changes: Record<string, OutpostDelta>, currentDa
     const safeDay = Number.isFinite(currentDay) && currentDay >= 1 ? Math.floor(currentDay) : 1;
     const fameRes = settleParkFameForDay(vars?.[FAME_KEY], safeDay, nextArchive, generateRandomFameSeed());
 
-    if (changedNames.length === 0 && !fameRes.changed) return;
+    if (changedNames.length === 0 && !fameRes.changed && !prunedMilestones) return;
 
     await updateVariablesWith(
       chatVars => {
@@ -55,6 +84,9 @@ async function syncChatSidecars(changes: Record<string, OutpostDelta>, currentDa
         }
         if (fameRes.changed) {
           chatVars[FAME_KEY] = fameRes.state;
+        }
+        if (prunedMilestones) {
+          chatVars[STORY_MILESTONES_KEY] = prunedMilestones;
         }
         return chatVars;
       },
@@ -79,12 +111,15 @@ async function start() {
   registerMvuSchema(Schema);
   eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables, previous) => {
     const { lastAiMessage, lastUserMessage } = readRecentMessagePair();
+    const { milestones, latestFloorId, prunedChanged } = readCurrentMilestones();
     const { outpostChanges } = applyPostUpdateRules(variables?.stat_data, previous?.stat_data, {
       lastAiMessage,
       lastUserMessage,
+      unlockedMilestones: milestones,
+      latestFloorId,
     });
     const currentDay = Number(variables?.stat_data?.系统?.天数 ?? 1);
-    void syncChatSidecars(outpostChanges, currentDay);
+    void syncChatSidecars(outpostChanges, currentDay, prunedChanged ? milestones : undefined);
   });
   console.info('[拌面园区] 单角色变量结构已注册');
 }
