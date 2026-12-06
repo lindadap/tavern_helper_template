@@ -9,7 +9,7 @@ import SpecialButton from '../SpecialButton.vue';
 import CompanyMapPanel from '../CompanyMapPanel.vue';
 import RosterPanel from '../RosterPanel.vue';
 import FamePanel from '../FamePanel.vue';
-import OnboardingTutorial from '../OnboardingTutorial.vue';
+import OnboardingTutorial, { type TourStepId } from '../OnboardingTutorial.vue';
 import ShapingMeter from './ShapingMeter.vue';
 import NutritionMeter from '../wutiantian/NutritionMeter.vue';
 import type { RolledHeteromorph } from '../../../../heteromorph-pool';
@@ -59,13 +59,84 @@ defineEmits<{
   'map-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
 }>();
 
+const rootElRef = ref<HTMLElement | null>(null);
 const mapPanelRef = ref<InstanceType<typeof CompanyMapPanel>>();
+const rosterPanelRef = ref<InstanceType<typeof RosterPanel>>();
 const tutorialRef = ref<InstanceType<typeof OnboardingTutorial>>();
+
+let savedTourMapView: 'park' | 'city' = 'park';
+let savedTourRosterExpanded = false;
+
 function handleOpenDispatch(mode: 'out' | 'recall') {
   mapPanelRef.value?.openDispatchDialog(mode);
 }
 function handleOpenTutorial() {
   tutorialRef.value?.openManual();
+}
+
+function handleTourOpen() {
+  savedTourMapView = mapPanelRef.value?.getMapView() ?? 'park';
+  savedTourRosterExpanded = rosterPanelRef.value?.isExpanded() ?? false;
+}
+
+function handleTourApplyStep(stepId: TourStepId) {
+  switch (stepId) {
+    case 'park-map':
+      mapPanelRef.value?.closeTourPreviews();
+      mapPanelRef.value?.setMapView('park');
+      rosterPanelRef.value?.setExpanded(false);
+      break;
+    case 'travel-modal':
+      rosterPanelRef.value?.setExpanded(false);
+      mapPanelRef.value?.openTourParkMove('调教室');
+      break;
+    case 'time-advance':
+      mapPanelRef.value?.closeTourPreviews();
+      rosterPanelRef.value?.setExpanded(false);
+      break;
+    case 'room-arena':
+      mapPanelRef.value?.closeTourPreviews();
+      mapPanelRef.value?.setMapView('park');
+      mapPanelRef.value?.selectRoom('训练场/斗兽场');
+      rosterPanelRef.value?.setExpanded(false);
+      break;
+    case 'battle-modal':
+      rosterPanelRef.value?.setExpanded(false);
+      mapPanelRef.value?.openTourBattle();
+      break;
+    case 'roster-dispatch':
+      mapPanelRef.value?.closeTourPreviews();
+      mapPanelRef.value?.setMapView('park');
+      rosterPanelRef.value?.setExpanded(true);
+      break;
+    case 'city-map-tab':
+      mapPanelRef.value?.closeTourPreviews();
+      rosterPanelRef.value?.setExpanded(false);
+      mapPanelRef.value?.setMapView('park');
+      break;
+    case 'city-map-canvas':
+      mapPanelRef.value?.closeTourPreviews();
+      rosterPanelRef.value?.setExpanded(false);
+      mapPanelRef.value?.setMapView('city');
+      break;
+    case 'fame-panel':
+      mapPanelRef.value?.closeTourPreviews();
+      rosterPanelRef.value?.setExpanded(false);
+      mapPanelRef.value?.setMapView('park');
+      break;
+  }
+}
+
+function handleTourDemoAction(stepId: TourStepId) {
+  if (stepId === 'battle-modal') {
+    mapPanelRef.value?.rerollTourOpponent();
+  }
+}
+
+function handleTourClose() {
+  mapPanelRef.value?.closeTourPreviews();
+  mapPanelRef.value?.setMapView(savedTourMapView);
+  rosterPanelRef.value?.setExpanded(savedTourRosterExpanded);
 }
 
 const lqqPresent = computed(() => props.heroine.在场 === true);
@@ -162,6 +233,7 @@ const PETALS = [
 
 <template>
   <section
+    ref="rootElRef"
     class="lq-root"
     :class="{ 'is-compact': !hasActiveHeroine }"
     :data-emotion="hasActiveHeroine ? activeEmotion : '平静'"
@@ -180,6 +252,11 @@ const PETALS = [
     <OnboardingTutorial
       ref="tutorialRef"
       :auto-open-allowed="autoTutorialAllowed === true"
+      :root-el="rootElRef"
+      @tour-open="handleTourOpen"
+      @apply-step="handleTourApplyStep"
+      @demo-action="handleTourDemoAction"
+      @tour-close="handleTourClose"
     />
 
     <!-- Compact dual-heroine switcher shown only when 2+ heroines are simultaneously on-stage -->
@@ -337,6 +414,7 @@ const PETALS = [
     />
 
     <RosterPanel
+      ref="rosterPanelRef"
       :roster="roster"
       :archive="archive"
       :busy="mapBusy"

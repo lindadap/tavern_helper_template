@@ -52,6 +52,7 @@ const recentBonuses = computed(() => [...(props.fame.bonuses ?? [])].slice(-5).r
     <button
       type="button"
       class="fame-toggle"
+      data-tour="fame-panel"
       :aria-expanded="expanded"
       @click="toggleExpand"
     >

@@ -470,7 +470,7 @@ async function handleTriggerMilestone(milestoneId: string) {
     :map-notice="mapNotice"
     :roster-notice="rosterNotice"
     :can-edit-map="canEditMap"
-    :auto-tutorial-allowed="source === 'tavern' && canEditMap"
+    :auto-tutorial-allowed="source === 'tavern' && canEditMap && floorId === 0"
     @special-event="advance"
     @trigger-milestone="handleTriggerMilestone"
     @start-battle="startArenaBattle"

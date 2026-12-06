@@ -47,6 +47,7 @@ function confirmMilestone(milestoneId: string) {
     <button
       class="special-button"
       :class="{ 'is-milestone': hasPendingMilestone }"
+      data-tour="time-advance"
       type="button"
       :disabled="busy"
       @click="open"

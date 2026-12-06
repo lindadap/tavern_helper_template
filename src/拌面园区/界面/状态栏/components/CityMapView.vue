@@ -204,6 +204,7 @@ function iconPaths(icon: CityIconKey): string[] {
       class="city-canvas"
       :class="{ 'has-bg-image': Boolean(resolvedCityBgUrl) }"
       :style="resolvedCityBgUrl ? { backgroundImage: `url(${resolvedCityBgUrl})` } : undefined"
+      data-tour="city-map-canvas"
       aria-label="城市 2D 合作大地图"
     >
       <svg v-if="!resolvedCityBgUrl" class="blueprint-svg" viewBox="0 0 600 380" preserveAspectRatio="none" aria-hidden="true">

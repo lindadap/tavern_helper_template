@@ -147,6 +147,7 @@ const selectedRoomExistingNpcs = computed(() =>
 const battleDialog = ref<HTMLDialogElement>();
 const dispatchDialogRef = ref<InstanceType<typeof DispatchDialog>>();
 const parkMoveDialog = ref<HTMLDialogElement>();
+const tourInlineMode = ref<'none' | 'park-move' | 'battle'>('none');
 
 const fighterInput = ref('');
 const opponentPreview = ref<ArenaOpponentPreview>(createOpponentPreview());
@@ -160,8 +161,10 @@ const parkMoveActionInput = ref('');
 
 function openBattleDialog() {
   if (props.busy || !props.canEdit) return;
+  tourInlineMode.value = 'none';
   opponentPreview.value = createOpponentPreview();
   fighterInput.value = '';
+  if (battleDialog.value?.open) battleDialog.value.close();
   battleDialog.value?.showModal();
 }
 
@@ -172,13 +175,16 @@ function openDispatchDialog(initialMode: 'out' | 'recall' = 'out') {
 
 function openParkMoveDialog() {
   if (props.busy || !props.canEdit || playerAtSelected.value) return;
+  tourInlineMode.value = 'none';
   parkSelectedCompanions.value = [];
   parkMoveActionInput.value = '';
+  if (parkMoveDialog.value?.open) parkMoveDialog.value.close();
   parkMoveDialog.value?.showModal();
 }
 
 function closeParkMoveDialog() {
-  parkMoveDialog.value?.close();
+  if (tourInlineMode.value === 'park-move') tourInlineMode.value = 'none';
+  if (parkMoveDialog.value?.open) parkMoveDialog.value.close();
 }
 
 function toggleParkCompanion(id: string) {
@@ -191,6 +197,7 @@ function toggleParkCompanion(id: string) {
 }
 
 function submitParkMove() {
+  if (tourInlineMode.value !== 'none') return;
   if (props.busy || !props.canEdit) return;
   const destination = selectedId.value;
   // Returning from city always brings all city outing companions home together (zero uncheck).
@@ -202,7 +209,50 @@ function submitParkMove() {
   emit('map-travel', { destination, companionIds, reasonInput });
 }
 
-defineExpose({ openDispatchDialog });
+function closeTourPreviews() {
+  tourInlineMode.value = 'none';
+  if (parkMoveDialog.value?.open) parkMoveDialog.value.close();
+  if (battleDialog.value?.open) battleDialog.value.close();
+}
+
+function openTourParkMove(preferredRoom: CompanyLocation = '调教室') {
+  closeTourPreviews();
+  mapView.value = 'park';
+  const targetRoom: CompanyLocation =
+    props.playerLocation === preferredRoom ? '老板卧室' : preferredRoom;
+  selectedId.value = targetRoom;
+  parkSelectedCompanions.value = [];
+  parkMoveActionInput.value = '';
+  tourInlineMode.value = 'park-move';
+  parkMoveDialog.value?.show();
+}
+
+function openTourBattle() {
+  closeTourPreviews();
+  mapView.value = 'park';
+  selectedId.value = '训练场/斗兽场';
+  opponentPreview.value = createOpponentPreview();
+  fighterInput.value = '';
+  tourInlineMode.value = 'battle';
+  battleDialog.value?.show();
+}
+
+function rerollTourOpponent() {
+  rerollOpponent();
+}
+
+defineExpose({
+  openDispatchDialog,
+  getMapView: () => mapView.value,
+  setMapView: (view: 'park' | 'city') => {
+    mapView.value = view;
+  },
+  selectRoom,
+  openTourParkMove,
+  openTourBattle,
+  rerollTourOpponent,
+  closeTourPreviews,
+});
 
 function rerollOpponent() {
   opponentPreview.value = createOpponentPreview();
@@ -219,10 +269,12 @@ function appendFighter(name: string) {
 }
 
 function closeBattleDialog() {
-  battleDialog.value?.close();
+  if (tourInlineMode.value === 'battle') tourInlineMode.value = 'none';
+  if (battleDialog.value?.open) battleDialog.value.close();
 }
 
 function submitBattle() {
+  if (tourInlineMode.value !== 'none') return;
   const text = fighterInput.value.trim();
   const opponent = opponentPreview.value.spec;
   closeBattleDialog();
@@ -317,6 +369,7 @@ function iconPaths(icon: RoomIconKey): string[] {
           class="view-tab"
           :class="{ 'is-active': mapView === 'city' }"
           :aria-selected="mapView === 'city'"
+          data-tour="city-map-tab"
           @click="mapView = 'city'"
         >
           城市大地图
@@ -331,7 +384,7 @@ function iconPaths(icon: RoomIconKey): string[] {
         <button type="button" class="away-jump-btn" @click="mapView = 'city'">回大地图</button>
       </div>
 
-      <div class="floor-stack">
+      <div class="floor-stack" data-tour="park-map">
         <div v-for="floor in COMPANY_FLOORS" :key="floor.code" class="floor-row">
           <div class="floor-rail" :class="{ 'is-basement': floor.code === 'B1', 'is-top': floor.code === '3F' }">
             <span class="floor-code">{{ floor.code }}</span>
@@ -343,6 +396,7 @@ function iconPaths(icon: RoomIconKey): string[] {
               :key="room.id"
               type="button"
               class="room-tile"
+              :data-tour="room.id === '训练场/斗兽场' ? 'room-arena' : undefined"
               :class="{
                 'is-selected': selectedId === room.id,
                 'is-player': hasPlayer(room.id),
@@ -524,7 +578,13 @@ function iconPaths(icon: RoomIconKey): string[] {
     />
 
     <!-- Park room travel dialog: either mandatory full-party return from city, or private bring-along inside park -->
-    <dialog ref="parkMoveDialog" class="battle-dialog park-move-dialog" aria-labelledby="park-move-title">
+    <dialog
+      ref="parkMoveDialog"
+      class="battle-dialog park-move-dialog"
+      :class="{ 'is-tour-inline': tourInlineMode === 'park-move' }"
+      data-tour="travel-modal"
+      aria-labelledby="park-move-title"
+    >
       <form method="dialog" @submit.prevent="submitParkMove">
         <h3 id="park-move-title">
           {{ playerInCity ? `返回园区 · ${selectedRoom.shortTitle}` : `前往 ${selectedRoom.shortTitle}` }}
@@ -607,7 +667,13 @@ function iconPaths(icon: RoomIconKey): string[] {
       </form>
     </dialog>
 
-    <dialog ref="battleDialog" class="battle-dialog" aria-labelledby="arena-battle-title">
+    <dialog
+      ref="battleDialog"
+      class="battle-dialog"
+      :class="{ 'is-tour-inline': tourInlineMode === 'battle' }"
+      data-tour="battle-modal"
+      aria-labelledby="arena-battle-title"
+    >
       <form method="dialog" @submit.prevent="submitBattle">
         <h3 id="arena-battle-title">地下斗兽场 · 安排战斗</h3>
 
@@ -1213,6 +1279,16 @@ function iconPaths(icon: RoomIconKey): string[] {
 .battle-dialog::backdrop {
   background: rgba(6, 10, 24, 0.64);
   backdrop-filter: blur(3px);
+}
+
+.battle-dialog.is-tour-inline {
+  position: relative;
+  inset: auto;
+  display: block;
+  width: 100%;
+  margin: 12px 0 0;
+  z-index: 2;
+  box-shadow: 0 12px 30px rgba(5, 10, 28, 0.56);
 }
 
 .battle-dialog h3 {

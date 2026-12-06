@@ -1,185 +1,144 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { CHIBI_GUIDE_DATA_URL } from '../tutorial-guide-art';
 
-const STORAGE_KEY = 'banmian_onboarding_seen_v1';
+const STORAGE_KEY = 'banmian_onboarding_seen_v2';
+
+export type TourStepId =
+  | 'park-map'
+  | 'travel-modal'
+  | 'time-advance'
+  | 'room-arena'
+  | 'battle-modal'
+  | 'roster-dispatch'
+  | 'city-map-tab'
+  | 'city-map-canvas'
+  | 'fame-panel';
+
+interface TourStepDef {
+  id: TourStepId;
+  badge: string;
+  /** Primary CSS selector inside the status bar root, with ordered fallbacks. */
+  selectors: readonly string[];
+  preferPlacement: 'above' | 'below';
+  /** Speech text; `{heart}` renders an inline rose-pink SVG heart (zero Emoji). */
+  speech: string;
+  /** Optional extra interactive demo action inside the bubble (e.g. reroll opponent). */
+  demoActionLabel?: string;
+}
+
+const STEPS: readonly TourStepDef[] = [
+  {
+    id: 'park-map',
+    badge: '园区平面图',
+    selectors: ['[data-tour="park-map"]'],
+    preferPlacement: 'above',
+    speech: '看这里！园区平面图上每个房间都可以直接点哦，点哪个房间就能看里面有谁、能干什么！',
+  },
+  {
+    id: 'travel-modal',
+    badge: '单独带人前往',
+    selectors: ['[data-tour="travel-modal"]', '[data-tour="park-map"]'],
+    preferPlacement: 'above',
+    speech:
+      '虽然直接聊天框输入就可以带人过去，但是点进来后可以选择把某个小可爱单独带走……（比如把谁偷偷拖进调教室狠狠调教！）',
+  },
+  {
+    id: 'time-advance',
+    badge: '时间推进',
+    selectors: ['[data-tour="time-advance"]'],
+    preferPlacement: 'below',
+    speech:
+      '点击这里就会推进 5 天！不知道剧情在哪里中断或者没活了你就点！内置了数不清的小事件，而且天数到了还会亮灯触发特殊事件和特殊 CG 哦？（想早点见到恬恬的话，就要多睡觉过日子{heart}！）',
+  },
+  {
+    id: 'room-arena',
+    badge: 'B1 斗兽场',
+    selectors: ['[data-tour="room-arena"]', '[data-tour="park-map"]'],
+    preferPlacement: 'above',
+    speech: '看这里——地下一层的训练场与斗兽场！',
+  },
+  {
+    id: 'battle-modal',
+    badge: '安排战斗',
+    selectors: ['[data-tour="battle-modal"]', '[data-tour="room-arena"]'],
+    preferPlacement: 'above',
+    speech:
+      '这里可以安排战斗，你可以刷刷刷找到自己心仪的异种娘！然后拉进来，让咱们园区里的可爱猫娘狠狠肘击她们！之后我们可爱的青青会把人家拖进调教室，到时候想做什么，还不是主人大人您说了算嘛{heart}！',
+    demoActionLabel: '刷一位对手试试',
+  },
+  {
+    id: 'roster-dispatch',
+    badge: '名册与外派',
+    selectors: [
+      '[data-tour="roster-dispatch-btn"]',
+      '[data-tour="roster-dispatch-manage"]',
+      '[data-tour="roster-panel"]',
+    ],
+    preferPlacement: 'above',
+    speech:
+      '这里是异种娘名册，每个被揍服的异种娘都在这里！你可以选择外派，外派能把园区名册空出来（0 Token 消耗！），她们会真的去大地图工作变成社会名流……可谁知道她们早就被你用「逗猫棒」狠狠调教过了呢？随时可以带回来，也可以随时去她们的工位上，让变成社会名流的乖乖小宠物伺候你……',
+  },
+  {
+    id: 'city-map-tab',
+    badge: '城市大地图',
+    selectors: ['[data-tour="city-map-tab"]'],
+    preferPlacement: 'above',
+    speech: '再往这边看——这里还有超精美城市大地图！',
+  },
+  {
+    id: 'city-map-canvas',
+    badge: '全城制服外派',
+    selectors: ['[data-tour="city-map-canvas"]', '[data-tour="city-map-tab"]'],
+    preferPlacement: 'above',
+    speech:
+      '那些可爱的小宠物会被送到各种地方工作（全由你选择！），等主人把她们召回之后，她们会真的穿对应制服回来！出去修炼一番后，性感警花、禁欲修女、小偶像的亮闪闪小裙子、黑丝记者，都是你调教好的小母猫哦！（当然过去之后把人家就地正法也是你的自由啦！{heart}）',
+  },
+  {
+    id: 'fame-panel',
+    badge: '园区名气榜',
+    selectors: ['[data-tour="fame-panel"]'],
+    preferPlacement: 'above',
+    speech:
+      '出去工作的异种娘还会提供名气，让园区的排名一路上升，请尽力成为世界上最强大的异种娘驯服公司吧{heart}！',
+  },
+];
 
 const props = defineProps<{
   /** Only allow automatic one-time popup on the live latest floor. */
   autoOpenAllowed: boolean;
+  /** Root panel DOM element used as coordinate container for spotlight & tooltip. */
+  rootEl: HTMLElement | null;
 }>();
 
-const dialogRef = ref<HTMLDialogElement>();
+const emit = defineEmits<{
+  'apply-step': [stepId: TourStepId];
+  'demo-action': [stepId: TourStepId];
+  'tour-open': [];
+  'tour-close': [];
+}>();
+
 const isOpen = ref(false);
-const step = ref(0);
+const stepIndex = ref(0);
+const cardRef = ref<HTMLElement | null>(null);
 
-interface TutorialCardItem {
-  tag?: string;
-  title: string;
-  desc: string;
+interface RectBox {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
 }
 
-interface TutorialStep {
-  badge: string;
-  title: string;
-  speech: string;
-  items: TutorialCardItem[];
-  compactGrid?: boolean;
-}
+const spotRect = ref<RectBox>({ top: 120, left: 16, width: 320, height: 140 });
+const bubblePlacement = ref<'above' | 'below'>('above');
+const bubbleTop = ref(16);
+const arrowLeft = ref(160);
+const hasTarget = ref(false);
 
-const STEPS: readonly TutorialStep[] = [
-  {
-    badge: '1 / 6 · 入园迎新',
-    title: '欢迎来到拌面园区',
-    speech: '老板好呀！第一次来园区，先别急着忙前忙后嘛，让我花一分钟带你把每个板块和房间认一遍，以后操作起来就顺手多啦。',
-    items: [
-      {
-        title: '你的身份',
-        desc: '你是这家异种娘收容与育成园区的老板，负责照料园区成员、收服新来的异种娘、安排城市外派工作，让小园区一步步名扬全城。',
-      },
-      {
-        title: '五大板块一览',
-        desc: '状态栏从上到下依次是：女主状态看板、时间推进按钮、园区与城市双地图、园区名册档案，以及每 5 天结算一次的园区名气榜。',
-      },
-      {
-        title: '只弹这一次',
-        desc: '这份新手引导只会在第一次进入园区时自动出现一次；以后如果想再翻看房间说明，点最顶上的小问号按钮就能随时叫我出来。',
-      },
-    ],
-  },
-  {
-    badge: '2 / 6 · 核心女主',
-    title: '顶部女主状态看板',
-    speech: '最上面这块发光的看板是核心女主们的专属位置哦，有好几个容易漏掉的小细节，老板可要记牢啦！',
-    items: [
-      {
-        title: '轻点立绘可切图',
-        desc: '同一种情绪往往准备了好几张不同立绘。系统每次会自动轮换，你也可以直接点击立绘画面手动切换欣赏。',
-      },
-      {
-        title: '情绪与心声',
-        desc: '立绘下方会显示她此刻最主要的心情，以及藏在心底没说出口的那一句真心话。',
-      },
-      {
-        title: '阶段进度与关口',
-        desc: '例如吕青青的「塑形度」，走到 90、180、270 三处整点关口会暂时停下，等你开启阶段专属剧情后才会正式跨入下一阶段（270 关口需先确认彼此爱恋）。',
-      },
-      {
-        title: '多女主快捷切换',
-        desc: '随着故事推进，当园区里同时有不止一位核心女主在场时，顶部会自动出现切换标签，一点就能来回查看她们各自的状态。',
-      },
-    ],
-  },
-  {
-    badge: '3 / 6 · 节奏推进',
-    title: '时间推进与专属剧情',
-    speech: '平时想跳过平淡的日子或者触发新故事，看准女主看板下面那颗大按钮就行啦！',
-    items: [
-      {
-        title: '常态：时间推进',
-        desc: '点击「时间推进」会把园区日期往后推进 5 天，随机触发日常趣事、访客拜访或媒体采访，并顺带推进园区名气结算。',
-      },
-      {
-        title: '亮起金光：专属剧情就绪',
-        desc: '当有核心女主的阶段突破剧情、或特殊新角色登场契机达到条件时，按钮会泛起金色流光提醒你。',
-      },
-      {
-        title: '自由安排顺序',
-        desc: '点开金光按钮可以直接进入专属剧情，也可以先选择「先推进 5 天」按自己的节奏来，不会强行打断你手头正在聊的日常。',
-      },
-    ],
-  },
-  {
-    badge: '4 / 6 · 园区地图',
-    title: '园区八大房间全览',
-    speech: '这是咱们的四层园区平面图！点任意房间都能自己走过去，或者勾上想带的人一起单独前往，每个房间的用处我都帮你记好啦：',
-    compactGrid: true,
-    items: [
-      {
-        tag: '3F',
-        title: '老板办公室',
-        desc: '管理中枢。点进这里可打开「城市外派 / 召回」面板，把训好的异种娘派去城里上班或随时接回。',
-      },
-      {
-        tag: '2F',
-        title: '老板卧室',
-        desc: '你的私人起居间。普通异种娘不会擅自进来，只有核心女主或你亲自带来的人才会在此陪伴。',
-      },
-      {
-        tag: '2F',
-        title: '异种娘宿舍',
-        desc: '大家的日常起居室，已经驯服毕业的异种娘平时最常在这里休息聊天。',
-      },
-      {
-        tag: '1F',
-        title: '园区办公区',
-        desc: '前台与公共接待大厅，日常点名、访客接待，以及外派成员召回园区后的报到都在这里。',
-      },
-      {
-        tag: '1F',
-        title: '餐厅',
-        desc: '全园开饭与投喂点心的地方，中午和黄昏最热闹，想给谁加餐补补身子就带她来这儿。',
-      },
-      {
-        tag: '1F',
-        title: '医疗室',
-        desc: '体检、疗伤与照料休养的地方，身体虚弱或刚受过伤的成员会先被安顿在这里。',
-      },
-      {
-        tag: 'B1 左',
-        title: '训练场 / 斗兽场',
-        desc: '点开可直接接引新异种娘并安排切磋或收服战；战后新成员会自动登记入册等待引导。',
-      },
-      {
-        tag: 'B1 右',
-        title: '调教室',
-        desc: '新收服的异种娘会先暂留这里接受一对一安抚与引导；服从度达标并准许毕业后，就会搬入宿舍开放外派。',
-      },
-    ],
-  },
-  {
-    badge: '5 / 6 · 城市地图',
-    title: '城市大地图与外派打工',
-    speech: '把地图切换到「城市地图」就能看到全城八处合作地标啦！既能派姑娘们去打工赚口碑，也能带女主出门约会探班哦。',
-    items: [
-      {
-        title: '八大合作地标',
-        desc: '包含甜心女仆咖啡厅、街角甜品烘焙屋、市立静谧图书馆、仁心社区诊所、圣洁静谧教堂、霓虹星光舞台、都市融媒报社与中心治安警署。',
-      },
-      {
-        title: '外派赚名气、不占名额',
-        desc: '在老板办公室打开外派面板，系统会按性格与种族标出最合拍的岗位。外派成员会换上专属制服、持续替园区涨名气，且不占在园人数名额。',
-      },
-      {
-        title: '约会探班与随时召回',
-        desc: '点任意城市地标都能带核心女主或同伴出城逛逛，顺路探望在岗的外派成员；随时可以一键把人召回园区，她们的新职业和制服都会好好留着。',
-      },
-    ],
-  },
-  {
-    badge: '6 / 6 · 档案与名气',
-    title: '名册档案与园区名气榜',
-    speech: '最后两个小板块平时都会乖乖收起不占地方，老板想查账或看排名的时候点开就行，祝老板把拌面园区越办越好呀！',
-    items: [
-      {
-        title: '园区名册档案',
-        desc: '记录普通异种娘的种族、性格、穿衣风格、好感度与服从度。在园软上限 8 人，外派出去的成员会妥善归档在城里，不占在园上限。',
-      },
-      {
-        title: '园区名气排行榜',
-        desc: '园区从最底层起步，每 5 天依据在园风貌和外派岗位表现自动结算一次口碑与排名。',
-      },
-      {
-        title: '公开事件额外冲榜',
-        desc: '遇到记者专访、公开约会或重要剧情时，系统还会按社会关注度额外大幅提升园区排名，让你一路冲向行业传奇名园。',
-      },
-    ],
-  },
-];
-
-const currentStep = computed(() => STEPS[step.value] ?? STEPS[0]);
-const isFirst = computed(() => step.value === 0);
-const isLast = computed(() => step.value === STEPS.length - 1);
+const currentStep = computed(() => STEPS[stepIndex.value] ?? STEPS[0]);
+const isFirst = computed(() => stepIndex.value === 0);
+const isLast = computed(() => stepIndex.value === STEPS.length - 1);
+const speechParts = computed(() => currentStep.value.speech.split('{heart}'));
 
 function readSeenFlag(): boolean {
   try {
@@ -193,47 +152,170 @@ function writeSeenFlag(): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, '1');
   } catch {
-    // Sandboxed environments without storage gracefully fall back to per-instance state.
+    // Sandboxed environments without localStorage fall back to per-instance state.
   }
+}
+
+function findTargetElement(root: HTMLElement, selectors: readonly string[]): HTMLElement | null {
+  for (const sel of selectors) {
+    const found = root.querySelector<HTMLElement>(sel);
+    if (found && found.getBoundingClientRect().width > 0 && found.getBoundingClientRect().height > 0) {
+      return found;
+    }
+  }
+  return null;
+}
+
+let resizeObserver: ResizeObserver | null = null;
+let rafToken = 0;
+
+function computeLayout(shouldScroll = false) {
+  if (!isOpen.value || !props.rootEl) return;
+  const root = props.rootEl;
+  const rootRect = root.getBoundingClientRect();
+  if (rootRect.width <= 0 || rootRect.height <= 0) return;
+
+  const target = findTargetElement(root, currentStep.value.selectors);
+  if (!target) {
+    hasTarget.value = false;
+    bubbleTop.value = 18;
+    bubblePlacement.value = 'below';
+    arrowLeft.value = Math.round(rootRect.width / 2);
+    return;
+  }
+
+  hasTarget.value = true;
+  const tRect = target.getBoundingClientRect();
+  const pad = 5;
+  const rawTop = tRect.top - rootRect.top - pad;
+  const rawLeft = tRect.left - rootRect.left - pad;
+  const top = Math.max(4, rawTop);
+  const left = Math.max(4, rawLeft);
+  const width = Math.min(rootRect.width - left - 4, tRect.width + pad * 2);
+  const height = Math.min(rootRect.height - top - 4, tRect.height + pad * 2);
+  spotRect.value = { top, left, width, height };
+
+  const cardHeight = cardRef.value?.offsetHeight || 176;
+  const arrowGap = 20;
+  const spaceAbove = top - 8;
+  const spaceBelow = rootRect.height - (top + height) - 8;
+
+  let placement: 'above' | 'below' = currentStep.value.preferPlacement;
+  if (placement === 'above' && spaceAbove < cardHeight + arrowGap && spaceBelow >= spaceAbove) {
+    placement = 'below';
+  } else if (placement === 'below' && spaceBelow < cardHeight + arrowGap && spaceAbove >= spaceBelow) {
+    placement = 'above';
+  }
+  bubblePlacement.value = placement;
+
+  let desiredTop =
+    placement === 'above' ? top - cardHeight - arrowGap : top + height + arrowGap;
+  desiredTop = Math.max(10, Math.min(Math.max(10, rootRect.height - cardHeight - 10), desiredTop));
+  bubbleTop.value = Math.round(desiredTop);
+
+  // Align the pointing arrow straight at the horizontal center of the highlighted element.
+  const cardInsetX = 10;
+  const cardWidth = Math.max(200, rootRect.width - cardInsetX * 2);
+  const targetCenterInCard = left + width / 2 - cardInsetX;
+  arrowLeft.value = Math.round(Math.max(26, Math.min(cardWidth - 26, targetCenterInCard)));
+
+  if (shouldScroll) {
+    try {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch {
+      // Ignore scroll errors inside constrained sandbox frames.
+    }
+  }
+}
+
+function scheduleLayout(shouldScroll = false) {
+  if (rafToken) cancelAnimationFrame(rafToken);
+  rafToken = requestAnimationFrame(() => {
+    rafToken = requestAnimationFrame(() => {
+      computeLayout(shouldScroll);
+    });
+  });
+}
+
+async function activateStep(idx: number, shouldScroll = true) {
+  stepIndex.value = Math.max(0, Math.min(STEPS.length - 1, idx));
+  emit('apply-step', currentStep.value.id);
+  await nextTick();
+  scheduleLayout(shouldScroll);
+}
+
+function attachObservers() {
+  detachObservers();
+  if (typeof ResizeObserver !== 'undefined' && props.rootEl) {
+    resizeObserver = new ResizeObserver(() => {
+      if (isOpen.value) computeLayout(false);
+    });
+    resizeObserver.observe(props.rootEl);
+    if (cardRef.value) resizeObserver.observe(cardRef.value);
+  }
+  window.addEventListener('resize', handleWindowResize);
+}
+
+function detachObservers() {
+  if (rafToken) {
+    cancelAnimationFrame(rafToken);
+    rafToken = 0;
+  }
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  window.removeEventListener('resize', handleWindowResize);
+}
+
+function handleWindowResize() {
+  if (isOpen.value) computeLayout(false);
+}
+
+async function openTour(resetToFirst = true) {
+  if (!isOpen.value) {
+    emit('tour-open');
+  }
+  isOpen.value = true;
+  await nextTick();
+  attachObservers();
+  await activateStep(resetToFirst ? 0 : stepIndex.value, true);
+}
+
+function closeTour() {
+  if (!isOpen.value) return;
+  writeSeenFlag();
+  isOpen.value = false;
+  detachObservers();
+  emit('tour-close');
+}
+
+function prevStep() {
+  if (stepIndex.value > 0) {
+    void activateStep(stepIndex.value - 1, true);
+  }
+}
+
+function nextStep() {
+  if (stepIndex.value < STEPS.length - 1) {
+    void activateStep(stepIndex.value + 1, true);
+  } else {
+    closeTour();
+  }
+}
+
+async function handleDemoAction() {
+  emit('demo-action', currentStep.value.id);
+  await nextTick();
+  scheduleLayout(false);
 }
 
 let autoAttempted = false;
 
-function openDialog(resetToFirst = true) {
-  if (resetToFirst) step.value = 0;
-  isOpen.value = true;
-  if (dialogRef.value && !dialogRef.value.open) {
-    dialogRef.value.showModal();
-  }
-}
-
-function closeDialog() {
-  writeSeenFlag();
-  if (dialogRef.value?.open) {
-    dialogRef.value.close();
-  }
-  isOpen.value = false;
-}
-
-function prevStep() {
-  if (step.value > 0) step.value -= 1;
-}
-
-function nextStep() {
-  if (step.value < STEPS.length - 1) {
-    step.value += 1;
-  } else {
-    closeDialog();
-  }
-}
-
 function maybeAutoOpen() {
-  if (autoAttempted || !props.autoOpenAllowed) return;
+  if (autoAttempted || !props.autoOpenAllowed || !props.rootEl) return;
   autoAttempted = true;
   if (readSeenFlag()) return;
-  // Mark seen immediately upon opening so reloading or new floors never re-trigger automatically.
-  writeSeenFlag();
-  openDialog(true);
+  // Persist seen flag only on Skip / Finish so swiping straight from Greeting #1 to Greeting #2 still opens the tour.
+  void openTour(true);
 }
 
 onMounted(() => {
@@ -241,456 +323,429 @@ onMounted(() => {
 });
 
 watch(
-  () => props.autoOpenAllowed,
-  allowed => {
-    if (allowed) maybeAutoOpen();
+  [() => props.autoOpenAllowed, () => props.rootEl],
+  ([allowed, el]) => {
+    if (allowed && el) maybeAutoOpen();
   },
 );
 
+onBeforeUnmount(() => {
+  detachObservers();
+});
+
 defineExpose({
-  openManual: () => openDialog(true),
+  openManual: () => void openTour(true),
+  closeTour,
 });
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="tutorial-dialog"
-    aria-labelledby="tutorial-title"
-    @close="isOpen = false"
-    @cancel.prevent="closeDialog"
+  <div
+    v-if="isOpen"
+    class="tour-layer"
+    role="dialog"
+    aria-modal="false"
+    aria-label="吴恬恬互动引导"
   >
-    <div class="tutorial-shell">
-      <div class="tutorial-glow" aria-hidden="true"></div>
+    <!-- Protective click shield so stray clicks never trigger underlying controls during the tour -->
+    <div class="tour-shield" aria-hidden="true"></div>
 
-      <header class="tutorial-top">
-        <span class="step-badge">{{ currentStep.badge }}</span>
-        <button
-          type="button"
-          class="btn-close-x"
-          aria-label="跳过并关闭引导"
-          @click="closeDialog"
-        >
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
-        </button>
-      </header>
+    <!-- Glowing spotlight frame with surrounding dark dim mask -->
+    <div
+      v-if="hasTarget"
+      class="tour-spotlight"
+      :style="{
+        top: `${spotRect.top}px`,
+        left: `${spotRect.left}px`,
+        width: `${spotRect.width}px`,
+        height: `${spotRect.height}px`,
+      }"
+      aria-hidden="true"
+    ></div>
 
-      <div class="guide-hero">
-        <div class="chibi-wrap">
-          <span class="chibi-halo" aria-hidden="true"></span>
+    <!-- Floating Wu Tiantian Chibi + Pointing Arrow + Night-Sakura Speech Card -->
+    <div
+      ref="cardRef"
+      class="tour-popover"
+      :class="bubblePlacement === 'above' ? 'is-above' : 'is-below'"
+      :style="{ top: `${bubbleTop}px` }"
+    >
+      <!-- Animated pointing arrow aligned horizontally to target center -->
+      <div
+        v-if="hasTarget"
+        class="tour-pointer"
+        :class="bubblePlacement === 'above' ? 'point-down' : 'point-up'"
+        :style="{ left: `${arrowLeft}px` }"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 28 22" fill="none">
+          <path
+            v-if="bubblePlacement === 'above'"
+            d="M14 20L4 8.5h6.2V2h7.6v6.5H24L14 20z"
+            fill="currentColor"
+            stroke="rgba(255,245,250,0.9)"
+            stroke-width="1.3"
+            stroke-linejoin="round"
+          />
+          <path
+            v-else
+            d="M14 2L24 13.5h-6.2V20h-7.6v-6.5H4L14 2z"
+            fill="currentColor"
+            stroke="rgba(255,245,250,0.9)"
+            stroke-width="1.3"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </div>
+
+      <div class="tour-card">
+        <div class="tour-chibi-col">
           <img
-            class="chibi-img"
+            class="tour-chibi"
             :src="CHIBI_GUIDE_DATA_URL"
-            alt="园区小向导"
+            alt="吴恬恬引导"
             draggable="false"
           />
         </div>
 
-        <div class="speech-box">
-          <div class="speech-meta">
-            <span class="guide-name">园区小向导</span>
+        <div class="tour-content">
+          <div class="tour-head">
+            <span class="tour-badge">{{ stepIndex + 1 }} / {{ STEPS.length }} · {{ currentStep.badge }}</span>
+            <button type="button" class="tour-skip" @click="closeTour">跳过</button>
           </div>
-          <h3 id="tutorial-title" class="step-title">{{ currentStep.title }}</h3>
-          <p class="speech-text">{{ currentStep.speech }}</p>
+
+          <p class="tour-speech">
+            <template v-for="(part, idx) in speechParts" :key="idx">
+              {{ part }}
+              <svg
+                v-if="idx < speechParts.length - 1"
+                class="inline-heart"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  d="M10 17.4s-6.3-4.2-8-8C.7 6.3 2.6 3.2 5.8 3.2c1.8 0 3.3 1 4.2 2.4.9-1.4 2.4-2.4 4.2-2.4 3.2 0 5.1 3.1 3.8 6.2-1.7 3.8-8 8-8 8z"
+                />
+              </svg>
+            </template>
+          </p>
+
+          <div class="tour-actions">
+            <button
+              v-if="currentStep.demoActionLabel"
+              type="button"
+              class="tour-btn tour-btn-demo"
+              @click="handleDemoAction"
+            >
+              {{ currentStep.demoActionLabel }}
+            </button>
+
+            <div class="tour-nav">
+              <button
+                v-if="!isFirst"
+                type="button"
+                class="tour-btn tour-btn-ghost"
+                @click="prevStep"
+              >
+                上一步
+              </button>
+              <button
+                type="button"
+                class="tour-btn tour-btn-primary"
+                @click="nextStep"
+              >
+                {{ isLast ? '开始经营园区' : '下一步' }}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
-
-      <div class="step-body" :class="{ 'is-room-grid': currentStep.compactGrid }">
-        <article
-          v-for="(item, idx) in currentStep.items"
-          :key="idx"
-          class="guide-item"
-        >
-          <div class="item-head">
-            <span v-if="item.tag" class="floor-tag">{{ item.tag }}</span>
-            <h4 class="item-title">{{ item.title }}</h4>
-          </div>
-          <p class="item-desc">{{ item.desc }}</p>
-        </article>
-      </div>
-
-      <footer class="tutorial-footer">
-        <div class="step-dots" role="tablist" aria-label="引导步骤">
-          <button
-            v-for="(s, idx) in STEPS"
-            :key="s.badge"
-            type="button"
-            class="dot-btn"
-            :class="{ active: idx === step }"
-            :aria-label="`第 ${idx + 1} 页：${s.title}`"
-            :aria-selected="idx === step"
-            role="tab"
-            @click="step = idx"
-          ></button>
-        </div>
-
-        <div class="footer-actions">
-          <button
-            v-if="!isFirst"
-            type="button"
-            class="btn-secondary"
-            @click="prevStep"
-          >
-            上一步
-          </button>
-          <button
-            v-else
-            type="button"
-            class="btn-ghost"
-            @click="closeDialog"
-          >
-            先自己逛逛
-          </button>
-
-          <button
-            type="button"
-            class="btn-primary"
-            @click="nextStep"
-          >
-            {{ isLast ? '开始经营园区' : '下一步' }}
-          </button>
-        </div>
-      </footer>
     </div>
-  </dialog>
+  </div>
 </template>
 
 <style scoped>
-.tutorial-dialog {
-  position: fixed;
+.tour-layer {
+  position: absolute;
   inset: 0;
-  margin: auto;
-  padding: 0;
-  border: 1px solid rgba(249, 178, 212, 0.4);
-  border-radius: 20px;
-  width: min(420px, calc(100% - 20px));
-  max-height: min(88vh, 680px);
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 18% 8%, rgba(244, 114, 182, 0.2), transparent 46%),
-    radial-gradient(circle at 86% 90%, rgba(124, 108, 246, 0.22), transparent 50%),
-    linear-gradient(162deg, #251332 0%, #141738 56%, #13112c 100%);
-  color: #f8f4ff;
+  z-index: 120;
+  pointer-events: none;
+}
+
+.tour-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: auto;
+  background: transparent;
+}
+
+.tour-spotlight {
+  position: absolute;
+  z-index: 2;
+  border-radius: 14px;
+  pointer-events: none;
   box-shadow:
-    0 20px 52px rgba(4, 6, 20, 0.72),
-    0 0 32px rgba(244, 114, 182, 0.2);
+    0 0 0 4000px rgba(7, 9, 20, 0.74),
+    0 0 0 2.5px rgba(255, 174, 214, 0.96),
+    0 0 24px rgba(244, 114, 182, 0.52);
+  transition:
+    top 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.tutorial-dialog::backdrop {
-  background: rgba(5, 8, 22, 0.72);
-  backdrop-filter: blur(4px);
-}
-
-.tutorial-shell {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  max-height: min(88vh, 680px);
-  padding: 13px 14px 14px;
-  gap: 11px;
-}
-
-.tutorial-glow {
+.tour-popover {
   position: absolute;
-  top: -40px;
-  left: -30px;
-  width: 180px;
-  height: 160px;
-  border-radius: 50%;
-  background: rgba(249, 168, 212, 0.2);
-  filter: blur(42px);
-  pointer-events: none;
+  left: 10px;
+  right: 10px;
+  z-index: 5;
+  pointer-events: auto;
+  transition: top 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.tutorial-top {
-  position: relative;
-  z-index: 1;
+.tour-pointer {
+  position: absolute;
+  width: 26px;
+  height: 20px;
+  margin-left: -13px;
+  color: #f472b6;
+  filter: drop-shadow(0 0 8px rgba(244, 114, 182, 0.72));
+  pointer-events: none;
+  z-index: 6;
+  transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tour-pointer.point-down {
+  bottom: -18px;
+  animation: arrow-bob-down 1.15s ease-in-out infinite;
+}
+
+.tour-pointer.point-up {
+  top: -18px;
+  animation: arrow-bob-up 1.15s ease-in-out infinite;
+}
+
+.tour-pointer svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tour-card {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-end;
   gap: 8px;
+  padding: 11px 12px 10px 8px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 178, 214, 0.62);
+  background:
+    radial-gradient(circle at 12% 0%, rgba(255, 176, 212, 0.22), transparent 55%),
+    linear-gradient(155deg, rgba(39, 20, 48, 0.97) 0%, rgba(22, 13, 34, 0.98) 100%);
+  box-shadow:
+    0 14px 34px rgba(5, 3, 14, 0.76),
+    0 0 22px rgba(244, 114, 182, 0.24),
+    inset 0 1px 0 rgba(255, 224, 240, 0.24);
+  color: #fff3f8;
 }
 
-.step-badge {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  color: #fbcfe8;
-  background: rgba(244, 114, 182, 0.18);
-  border: 1px solid rgba(249, 168, 212, 0.42);
-}
-
-.btn-close-x {
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(238, 242, 255, 0.8);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  padding: 0;
-  transition: background 0.2s ease, color 0.2s ease;
-}
-
-.btn-close-x:hover {
-  background: rgba(249, 168, 212, 0.22);
-  color: #ffffff;
-}
-
-.btn-close-x svg {
-  width: 13px;
-  height: 13px;
-}
-
-.guide-hero {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
-  padding: 8px 10px;
-  border-radius: 15px;
-  background: rgba(25, 16, 44, 0.72);
-  border: 1px solid rgba(249, 182, 214, 0.26);
-}
-
-.chibi-wrap {
-  position: relative;
+.tour-chibi-col {
+  flex: 0 0 auto;
+  width: 72px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  min-height: 118px;
+  margin-top: -18px;
 }
 
-.chibi-halo {
-  position: absolute;
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 224, 242, 0.34), rgba(244, 114, 182, 0.06) 70%, transparent 100%);
-  filter: blur(8px);
-  pointer-events: none;
-}
-
-.chibi-img {
-  position: relative;
-  z-index: 1;
-  width: 86px;
+.tour-chibi {
+  width: 72px;
   height: auto;
-  max-height: 124px;
+  display: block;
   object-fit: contain;
-  filter: drop-shadow(0 5px 12px rgba(8, 4, 18, 0.55));
   user-select: none;
-  animation: chibi-bob 3.6s ease-in-out infinite;
+  filter: drop-shadow(0 6px 12px rgba(244, 114, 182, 0.34));
+  animation: chibi-bob 2.4s ease-in-out infinite;
 }
 
-@keyframes chibi-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
-}
-
-.speech-box {
+.tour-content {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-
-.speech-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.guide-name {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  color: #fff1f7;
-  background: linear-gradient(120deg, rgba(236, 72, 153, 0.45), rgba(168, 85, 247, 0.35));
-  border: 1px solid rgba(249, 168, 212, 0.45);
-}
-
-.step-title {
-  margin: 0;
-  font-size: 15.5px;
-  font-weight: 700;
-  color: #fff6fa;
-  letter-spacing: 0.4px;
-}
-
-.speech-text {
-  margin: 0;
-  font-size: 12.2px;
-  line-height: 1.62;
-  color: rgba(252, 232, 242, 0.88);
-}
-
-.step-body {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow-y: auto;
-  padding-right: 2px;
-  max-height: min(44vh, 330px);
-}
-
-.step-body.is-room-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
 }
 
-.guide-item {
-  padding: 9px 11px;
-  border-radius: 12px;
-  background: rgba(15, 20, 48, 0.78);
-  border: 1px solid rgba(196, 181, 253, 0.2);
-}
-
-.is-room-grid .guide-item {
-  padding: 8px 9px;
-}
-
-.item-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.floor-tag {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 6px;
-  color: #fde68a;
-  background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(251, 191, 36, 0.38);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.item-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: #eef2ff;
-}
-
-.is-room-grid .item-title {
-  font-size: 12.3px;
-}
-
-.item-desc {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.58;
-  color: rgba(226, 232, 255, 0.78);
-}
-
-.is-room-grid .item-desc {
-  font-size: 11.3px;
-  line-height: 1.5;
-}
-
-.tutorial-footer {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(249, 182, 214, 0.2);
-}
-
-.step-dots {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-}
-
-.dot-btn {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  border: none;
-  padding: 0;
-  background: rgba(255, 255, 255, 0.24);
-  cursor: pointer;
-  transition: width 0.22s ease, background 0.22s ease;
-}
-
-.dot-btn.active {
-  width: 22px;
-  background: linear-gradient(90deg, #fbcfe8, #f472b6);
-  box-shadow: 0 0 8px rgba(244, 114, 182, 0.6);
-}
-
-.footer-actions {
+.tour-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
-.footer-actions button {
+.tour-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(244, 114, 182, 0.22);
+  border: 1px solid rgba(255, 190, 220, 0.44);
+  color: #ffd7ea;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+.tour-skip {
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 212, 232, 0.72);
   font: inherit;
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 600;
-  border-radius: 12px;
-  padding: 8px 16px;
   cursor: pointer;
-  transition: transform 0.16s ease, opacity 0.2s ease, background 0.2s ease;
+  white-space: nowrap;
 }
 
-.footer-actions button:hover {
+.tour-skip:hover {
+  color: #fff5fa;
+}
+
+.tour-speech {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #fff4f9;
+  overflow-wrap: anywhere;
+}
+
+.inline-heart {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+  margin: 0 1px;
+  color: #ff7ab8;
+  filter: drop-shadow(0 0 4px rgba(255, 122, 184, 0.65));
+}
+
+.tour-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+.tour-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.tour-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, filter 0.16s ease, background 0.16s ease;
+}
+
+.tour-btn:hover {
   transform: translateY(-1px);
 }
 
-.btn-ghost {
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: rgba(226, 232, 255, 0.76);
+.tour-btn-ghost {
+  border: 1px solid rgba(255, 200, 226, 0.32);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffe3f0;
 }
 
-.btn-secondary {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: #eef2ff;
+.tour-btn-demo {
+  border: 1px solid rgba(147, 197, 253, 0.48);
+  background: rgba(59, 130, 246, 0.24);
+  color: #e0f2fe;
 }
 
-.btn-primary {
-  flex: 1;
-  max-width: 180px;
-  background: linear-gradient(105deg, #db2777 0%, #ec4899 52%, #8b5cf6 100%);
-  border: 1px solid rgba(251, 207, 232, 0.55);
+.tour-btn-primary {
+  border: 1px solid rgba(255, 214, 234, 0.56);
+  background: linear-gradient(135deg, #f472b6 0%, #db2777 100%);
   color: #ffffff;
-  box-shadow: 0 6px 16px rgba(236, 72, 153, 0.3);
+  box-shadow: 0 4px 12px rgba(219, 39, 119, 0.38);
 }
 
-@media (max-width: 390px) {
-  .guide-hero {
-    grid-template-columns: 78px minmax(0, 1fr);
-    gap: 8px;
+.tour-btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+@keyframes chibi-bob {
+  0%,
+  100% {
+    transform: translateY(0);
   }
-  .chibi-img {
-    width: 74px;
+  50% {
+    transform: translateY(-4px);
   }
-  .step-body.is-room-grid {
-    grid-template-columns: 1fr;
+}
+
+@keyframes arrow-bob-down {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(4px);
+  }
+}
+
+@keyframes arrow-bob-up {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@media (max-width: 370px) {
+  .tour-popover {
+    left: 6px;
+    right: 6px;
+  }
+
+  .tour-card {
+    padding: 9px 10px 9px 6px;
+    gap: 6px;
+  }
+
+  .tour-chibi-col {
+    width: 56px;
+    margin-top: -12px;
+  }
+
+  .tour-chibi {
+    width: 56px;
+  }
+
+  .tour-speech {
+    font-size: 12px;
+    line-height: 1.54;
+  }
+
+  .tour-btn {
+    padding: 4px 9px;
+    font-size: 11px;
   }
 }
 </style>

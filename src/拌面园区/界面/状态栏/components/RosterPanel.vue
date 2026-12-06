@@ -28,6 +28,18 @@ function toggleExpand() {
   expanded.value = !expanded.value;
 }
 
+function setExpanded(next: boolean) {
+  expanded.value = next;
+  if (next) {
+    activeTab.value = 'active';
+  }
+}
+
+defineExpose({
+  isExpanded: () => expanded.value,
+  setExpanded,
+});
+
 function firstChar(name: string): string {
   const chars = Array.from(name.trim());
   return chars[0] ?? '异';
@@ -42,7 +54,7 @@ function emblemStyle(colorName: string) {
 </script>
 
 <template>
-  <section class="roster-section" aria-label="园区名册">
+  <section class="roster-section" data-tour="roster-panel" aria-label="园区名册">
     <button
       type="button"
       class="roster-toggle"
@@ -76,6 +88,7 @@ function emblemStyle(colorName: string) {
           v-if="canEdit"
           type="button"
           class="op-btn op-dispatch"
+          data-tour="roster-dispatch-manage"
           :disabled="busy"
           @click="emit('open-dispatch', activeTab === 'archive' ? 'recall' : 'out')"
         >
@@ -158,6 +171,7 @@ function emblemStyle(colorName: string) {
                 v-if="canEdit"
                 type="button"
                 class="op-btn card-op-btn"
+                :data-tour="member.位置 !== '调教室' ? 'roster-dispatch-btn' : undefined"
                 :disabled="busy || member.位置 === '调教室'"
                 @click="emit('open-dispatch', 'out')"
               >
@@ -264,6 +278,11 @@ function emblemStyle(colorName: string) {
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.toggle-right {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .roster-icon,
