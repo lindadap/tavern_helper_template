@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import type { CompanyLocation, MapLocation, RosterMember, Schema, TimeSlot } from '../../../../schema';
+import { computed, ref, watch } from 'vue';
+import type { MapLocation, NutritionStage, RosterMember, Schema, TimeSlot } from '../../../../schema';
 import HeaderBar from '../HeaderBar.vue';
 import EmotionCard from '../EmotionCard.vue';
 import PortraitStage from '../PortraitStage.vue';
@@ -9,25 +9,36 @@ import SpecialButton from '../SpecialButton.vue';
 import CompanyMapPanel from '../CompanyMapPanel.vue';
 import RosterPanel from '../RosterPanel.vue';
 import FamePanel from '../FamePanel.vue';
+import OnboardingTutorial from '../OnboardingTutorial.vue';
 import ShapingMeter from './ShapingMeter.vue';
+import NutritionMeter from '../wutiantian/NutritionMeter.vue';
 import type { RolledHeteromorph } from '../../../../heteromorph-pool';
 import type { ParkFameState } from '../../../../park-fame';
-import type { MapOccupant } from '../../map-data';
+import type { HeroineMapEntry, MapOccupant } from '../../map-data';
 import type { RosterArchiveMap } from '../../roster-archive';
 import type { DispatchAssignment } from '../../dispatch';
 import type { HeroineLockState, StoryMilestoneMeta } from '../../../../story-milestones';
+import {
+  LVQINGQING_PORTRAITS,
+  makeWutiantianPortraitKey,
+  WUTIANTIAN_PORTRAIT_POOL,
+} from '../../portraits';
+
+type HeroineId = '吕青青' | '吴恬恬';
 
 const props = defineProps<{
   playerName: string;
   day: number;
   timeSlot: TimeSlot;
   heroine: Schema['吕青青'];
+  wutiantian: Schema['吴恬恬'];
   effectiveStage?: Schema['吕青青']['$阶段'];
   heroineLockState?: HeroineLockState;
   pendingMilestones?: StoryMilestoneMeta[];
   actionBusy?: boolean;
   playerLocation: MapLocation;
   occupants: MapOccupant[];
+  heroineEntries: HeroineMapEntry[];
   roster: Record<string, RosterMember>;
   archive: RosterArchiveMap;
   fame: ParkFameState;
@@ -36,6 +47,7 @@ const props = defineProps<{
   mapNotice: string;
   rosterNotice: string;
   canEditMap: boolean;
+  autoTutorialAllowed?: boolean;
 }>();
 
 defineEmits<{
@@ -48,15 +60,56 @@ defineEmits<{
 }>();
 
 const mapPanelRef = ref<InstanceType<typeof CompanyMapPanel>>();
+const tutorialRef = ref<InstanceType<typeof OnboardingTutorial>>();
 function handleOpenDispatch(mode: 'out' | 'recall') {
   mapPanelRef.value?.openDispatchDialog(mode);
 }
+function handleOpenTutorial() {
+  tutorialRef.value?.openManual();
+}
 
-import { PORTRAITS } from '../../portraits';
+const lqqPresent = computed(() => props.heroine.在场 === true);
+const wttPresent = computed(() => props.wutiantian.已入园 === true && props.wutiantian.在场 === true);
 
-// Extensible active-heroine check: only render heroine status block when at least one heroine is on-stage.
-const hasActiveHeroine = computed(() => props.heroine.在场 === true);
-const shownStage = computed(() => props.effectiveStage ?? props.heroine.$阶段);
+const activeHeroines = computed<HeroineId[]>(() => {
+  const list: HeroineId[] = [];
+  if (lqqPresent.value) list.push('吕青青');
+  if (wttPresent.value) list.push('吴恬恬');
+  return list;
+});
+
+const hasActiveHeroine = computed(() => activeHeroines.value.length > 0);
+const selectedHeroine = ref<HeroineId>('吕青青');
+
+watch(
+  activeHeroines,
+  list => {
+    if (list.length > 0 && !list.includes(selectedHeroine.value)) {
+      selectedHeroine.value = list[0];
+    }
+  },
+  { immediate: true },
+);
+
+const shownHeroineId = computed<HeroineId>(() => {
+  if (activeHeroines.value.includes(selectedHeroine.value)) {
+    return selectedHeroine.value;
+  }
+  return activeHeroines.value[0] ?? '吕青青';
+});
+
+const isWttShown = computed(() => hasActiveHeroine.value && shownHeroineId.value === '吴恬恬');
+
+const lqqShownStage = computed(() => props.effectiveStage ?? props.heroine.$阶段);
+const wttShownStage = computed<NutritionStage>(() => props.wutiantian.已结算阶段);
+
+const activeStageLabel = computed(() =>
+  isWttShown.value ? wttShownStage.value : lqqShownStage.value,
+);
+const activeEmotion = computed(() =>
+  isWttShown.value ? props.wutiantian.情绪 : props.heroine.情绪,
+);
+
 const lvqingqingPendingThreshold = computed(
   () =>
     props.heroineLockState?.milestone?.threshold ??
@@ -73,63 +126,190 @@ const lvqingqingLockLabel = computed(() => {
   return '待突破';
 });
 
-const stageLine = computed(() => ({
+const lqqStageLine = computed(() => ({
   宠物期: '青青是主人的宠物，理所当然要被宠爱的宠物',
   暧昧期: '青青。。不知道自己是不是宠物。',
   恋爱期: '青青想要成为心爱之人的心爱之人',
   妻子期: '青青是老公的老婆，理所当然要被宠爱的老婆。',
-})[shownStage.value]);
+})[lqqShownStage.value]);
+
+const wttStageLine = computed(() => ({
+  初始: '只要你不把恬恬丢掉，恬恬每天都会乖乖把药和热饭吃完的……',
+  纤细: '吃饱了胃里暖洋洋的，恬恬想钻进王子殿下怀里蹭一会儿。',
+  匀称: '裙子腰口好像有点紧了呢……现在的恬恬给王子殿下当抱枕刚刚好！',
+  丰满: '这身软乎乎的肉肉都是王子殿下一口一口喂出来的，今晚也要抱恬恬睡哦。',
+  超重: '脸变得圆鼓鼓的了……王子殿下别嫌恬恬变成小肥猫，摸摸恬恬好不好？',
+})[wttShownStage.value]);
+
+// 14 deterministic falling sakura petals confined strictly inside Wu Tiantian's stage frame.
+const PETALS = [
+  { left: '5%', w: 10, h: 7, dur: '8.2s', delay: '-1.2s', drift: '22px', spin: '210deg', sway: '2.7s', soft: true },
+  { left: '12%', w: 12, h: 8, dur: '9.8s', delay: '-5.4s', drift: '-24px', spin: '-240deg', sway: '3.2s', soft: false },
+  { left: '19%', w: 9, h: 6, dur: '7.6s', delay: '-3.1s', drift: '18px', spin: '190deg', sway: '2.5s', soft: true },
+  { left: '27%', w: 13, h: 9, dur: '11.2s', delay: '-7.6s', drift: '-28px', spin: '-280deg', sway: '3.6s', soft: false },
+  { left: '34%', w: 10, h: 7, dur: '8.9s', delay: '-2.0s', drift: '26px', spin: '230deg', sway: '2.9s', soft: true },
+  { left: '42%', w: 11, h: 8, dur: '10.4s', delay: '-6.3s', drift: '-20px', spin: '-210deg', sway: '3.1s', soft: false },
+  { left: '50%', w: 9, h: 6, dur: '8.4s', delay: '-4.2s', drift: '24px', spin: '260deg', sway: '2.6s', soft: true },
+  { left: '58%', w: 13, h: 9, dur: '11.8s', delay: '-8.5s', drift: '-26px', spin: '-250deg', sway: '3.8s', soft: false },
+  { left: '65%', w: 10, h: 7, dur: '9.1s', delay: '-1.8s', drift: '20px', spin: '200deg', sway: '2.8s', soft: true },
+  { left: '72%', w: 12, h: 8, dur: '10.6s', delay: '-5.9s', drift: '-22px', spin: '-230deg', sway: '3.4s', soft: false },
+  { left: '79%', w: 9, h: 6, dur: '7.9s', delay: '-3.7s', drift: '16px', spin: '180deg', sway: '2.4s', soft: true },
+  { left: '86%', w: 12, h: 8, dur: '10.1s', delay: '-6.8s', drift: '-28px', spin: '-270deg', sway: '3.3s', soft: false },
+  { left: '91%', w: 10, h: 7, dur: '8.7s', delay: '-2.6s', drift: '-18px', spin: '220deg', sway: '2.9s', soft: true },
+  { left: '95%', w: 11, h: 8, dur: '9.5s', delay: '-4.9s', drift: '-24px', spin: '-200deg', sway: '3.0s', soft: false },
+] as const;
 </script>
 
 <template>
   <section
     class="lq-root"
     :class="{ 'is-compact': !hasActiveHeroine }"
-    :data-emotion="hasActiveHeroine ? heroine.情绪 : '平静'"
-    :data-stage="hasActiveHeroine ? shownStage : '宠物期'"
+    :data-emotion="hasActiveHeroine ? activeEmotion : '平静'"
+    :data-stage="hasActiveHeroine ? activeStageLabel : '宠物期'"
   >
-    <div class="aurora a1" aria-hidden="true"></div>
-    <div class="aurora a2" aria-hidden="true"></div>
-    <div class="aurora a3" aria-hidden="true"></div>
-    <div class="particles" aria-hidden="true"><i v-for="n in 8" :key="n"></i></div>
-
     <HeaderBar
       :player-name="playerName"
       :day="day"
       :time-slot="timeSlot"
-      :stage="shownStage"
+      :stage="activeStageLabel"
       :present="hasActiveHeroine"
-      heroine-name="吕青青"
+      :heroine-name="shownHeroineId"
+      @open-tutorial="handleOpenTutorial"
     />
 
-    <main v-if="hasActiveHeroine" class="stack">
-      <div class="portrait-zone">
-        <span class="halo" aria-hidden="true"></span>
-        <span class="halo halo-2" aria-hidden="true"></span>
-        <PortraitStage
-          :emotion="heroine.情绪"
-          :portraits="PORTRAITS"
-          heroine-name="吕青青"
-          :floor-id="floorId ?? 0"
-          :chat-seed="fame.seed"
-        />
-      </div>
+    <OnboardingTutorial
+      ref="tutorialRef"
+      :auto-open-allowed="autoTutorialAllowed === true"
+    />
 
-      <ShapingMeter
-        :value="heroine.塑形度"
-        :stage="shownStage"
-        :pending-threshold="lvqingqingPendingThreshold"
-        :lock-status="lvqingqingLockStatus"
-        :lock-label="lvqingqingLockLabel"
-      />
+    <!-- Compact dual-heroine switcher shown only when 2+ heroines are simultaneously on-stage -->
+    <div v-if="activeHeroines.length > 1" class="heroine-tabs" role="tablist" aria-label="切换在场女主">
+      <button
+        type="button"
+        class="heroine-tab"
+        :class="{ 'is-active-lqq': shownHeroineId === '吕青青' }"
+        role="tab"
+        :aria-selected="shownHeroineId === '吕青青'"
+        @click="selectedHeroine = '吕青青'"
+      >
+        <span class="tab-dot tab-dot-lqq" aria-hidden="true"></span>
+        <span>吕青青</span>
+        <span class="tab-stage">{{ lqqShownStage }}</span>
+        <span
+          v-if="lvqingqingLockStatus === 'ready'"
+          class="tab-pulse-gold"
+          aria-label="有待突破剧情"
+        ></span>
+      </button>
 
-      <div class="info-row">
-        <EmotionCard :emotion="heroine.情绪" />
-        <VoiceCard :voice="heroine.心声" />
-      </div>
+      <button
+        type="button"
+        class="heroine-tab"
+        :class="{ 'is-active-wtt': shownHeroineId === '吴恬恬' }"
+        role="tab"
+        :aria-selected="shownHeroineId === '吴恬恬'"
+        @click="selectedHeroine = '吴恬恬'"
+      >
+        <span class="tab-dot tab-dot-wtt" aria-hidden="true"></span>
+        <span>吴恬恬</span>
+        <span class="tab-stage">{{ wttShownStage }}</span>
+      </button>
+    </div>
 
-      <p class="card stage-line">{{ stageLine }}</p>
-    </main>
+    <!-- Theme A isolated heroine stage frame: starry indigo (Lvqingqing) vs night sakura moonlight + falling petals (Wu Tiantian) -->
+    <div
+      v-if="hasActiveHeroine"
+      class="heroine-stage"
+      :class="isWttShown ? 'stage-wtt' : 'stage-lqq'"
+      :data-emotion="activeEmotion"
+      :data-stage="activeStageLabel"
+    >
+      <template v-if="!isWttShown">
+        <div class="aurora a1" aria-hidden="true"></div>
+        <div class="aurora a2" aria-hidden="true"></div>
+        <div class="aurora a3" aria-hidden="true"></div>
+        <div class="particles" aria-hidden="true"><i v-for="n in 8" :key="n"></i></div>
+
+        <main class="stack stage-stack">
+          <div class="portrait-zone">
+            <span class="halo" aria-hidden="true"></span>
+            <span class="halo halo-2" aria-hidden="true"></span>
+            <PortraitStage
+              :emotion="heroine.情绪"
+              :portraits="LVQINGQING_PORTRAITS"
+              heroine-name="吕青青"
+              :floor-id="floorId ?? 0"
+              :chat-seed="fame.seed"
+            />
+          </div>
+
+          <ShapingMeter
+            :value="heroine.塑形度"
+            :stage="lqqShownStage"
+            :pending-threshold="lvqingqingPendingThreshold"
+            :lock-status="lvqingqingLockStatus"
+            :lock-label="lvqingqingLockLabel"
+          />
+
+          <div class="info-row">
+            <EmotionCard :emotion="heroine.情绪" />
+            <VoiceCard :voice="heroine.心声" />
+          </div>
+
+          <p class="card stage-line">{{ lqqStageLine }}</p>
+        </main>
+      </template>
+
+      <template v-else>
+        <div class="blush-glow b1" aria-hidden="true"></div>
+        <div class="blush-glow b2" aria-hidden="true"></div>
+        <div class="petals" aria-hidden="true">
+          <span
+            v-for="(p, idx) in PETALS"
+            :key="idx"
+            class="petal"
+            :class="{ soft: p.soft }"
+            :style="{
+              left: p.left,
+              width: `${p.w}px`,
+              height: `${p.h}px`,
+              animationDuration: p.dur,
+              animationDelay: p.delay,
+              '--drift-x': p.drift,
+              '--spin': p.spin,
+            }"
+          >
+            <i :style="{ animationDuration: p.sway }"></i>
+          </span>
+        </div>
+
+        <main class="stack stage-stack">
+          <div class="portrait-zone">
+            <span class="halo halo-wtt" aria-hidden="true"></span>
+            <PortraitStage
+              :emotion="wutiantian.情绪"
+              :portrait-key="makeWutiantianPortraitKey(wttShownStage, wutiantian.情绪)"
+              :portraits="WUTIANTIAN_PORTRAIT_POOL"
+              heroine-name="吴恬恬"
+              :floor-id="floorId ?? 0"
+              :chat-seed="fame.seed"
+            />
+          </div>
+
+          <NutritionMeter
+            :value="wutiantian.养分值"
+            :settled-stage="wttShownStage"
+          />
+
+          <div class="info-row">
+            <EmotionCard :emotion="wutiantian.情绪" />
+            <VoiceCard :voice="wutiantian.心声" />
+          </div>
+
+          <p class="card stage-line">{{ wttStageLine }}</p>
+        </main>
+      </template>
+    </div>
 
     <SpecialButton
       :pending-milestones="pendingMilestones"
@@ -143,6 +323,7 @@ const stageLine = computed(() => ({
       :day="day"
       :player-location="playerLocation"
       :heroine-location="heroine.位置"
+      :heroine-entries="heroineEntries"
       :occupants="occupants"
       :roster="roster"
       :archive="archive"
@@ -175,8 +356,9 @@ const stageLine = computed(() => ({
 <style scoped>
 .stage-line { width:100%; margin:0; color:var(--c-text-primary); font-size:13.5px; line-height:1.8; overflow-wrap:anywhere; }
 .info-row { grid-template-columns:minmax(0, 0.85fr) minmax(0, 1.15fr); align-items:stretch; }
+
+/* Outer park chassis: locked deep starry-indigo glass across all heroines (zero flash on tab switch) */
 .lq-root {
-  /* Fixed deep starry-indigo aurora theme across all stages (no late-stage whitening). */
   --c-text-primary: #eef2ff;
   --c-text-muted: rgba(230, 236, 255, 0.65);
   --c-surface: rgba(14, 19, 48, 0.72);
@@ -208,7 +390,135 @@ const stageLine = computed(() => ({
   --c-accent: #6ec3e8;
 }
 
-/* Aurora glow layers */
+/* Dual-heroine compact pill switcher */
+.heroine-tabs {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 11px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(11, 15, 38, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+}
+
+.heroine-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(230, 236, 255, 0.7);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.22s ease, border-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
+}
+
+@media (max-width: 390px) {
+  .heroine-tab {
+    gap: 4px;
+    padding: 6px 4px;
+    font-size: 11.5px;
+  }
+  .tab-stage {
+    font-size: 9.5px;
+    padding: 1px 5px;
+  }
+}
+
+.heroine-tab:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.heroine-tab.is-active-lqq {
+  color: #eef2ff;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.42), rgba(56, 189, 248, 0.24));
+  border-color: rgba(165, 180, 252, 0.56);
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.28);
+}
+
+.heroine-tab.is-active-wtt {
+  color: #fff1f7;
+  background: linear-gradient(135deg, rgba(219, 85, 146, 0.44), rgba(244, 168, 204, 0.24));
+  border-color: rgba(249, 168, 212, 0.62);
+  box-shadow: 0 4px 14px rgba(236, 72, 153, 0.3);
+}
+
+.tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.tab-dot-lqq { background: #818cf8; box-shadow: 0 0 7px #818cf8; }
+.tab-dot-wtt { background: #f9a8d4; box-shadow: 0 0 8px #f472b6; }
+
+.tab-stage {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(226, 232, 255, 0.72);
+  white-space: nowrap;
+}
+.is-active-lqq .tab-stage {
+  background: rgba(15, 23, 66, 0.52);
+  color: #c7d2fe;
+}
+.is-active-wtt .tab-stage {
+  background: rgba(54, 18, 44, 0.56);
+  color: #fbcfe8;
+}
+
+.tab-pulse-gold {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fbbf24;
+  flex-shrink: 0;
+  animation: tab-gold-pulse 1.8s infinite;
+}
+@keyframes tab-gold-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.72); }
+  70% { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0); }
+}
+
+/* Isolated Heroine Stage Frame */
+.heroine-stage {
+  position: relative;
+  overflow: hidden;
+  margin-top: 12px;
+  border-radius: 16px;
+  padding: 12px 11px 12px;
+  transition: background 0.32s ease, border-color 0.32s ease, box-shadow 0.32s ease;
+}
+
+.stage-stack {
+  margin-top: 0;
+  z-index: 3;
+}
+
+/* ===== Lvqingqing Stage: Starry Indigo Aurora ===== */
+.stage-lqq {
+  border: 1px solid rgba(165, 180, 252, 0.22);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(165, 180, 252, 0.1), transparent 68%),
+    linear-gradient(165deg, #141a46 0%, #0c1130 58%, #1a1238 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
 .aurora {
   position: absolute;
   width: 55%;
@@ -227,7 +537,6 @@ const stageLine = computed(() => ({
 @keyframes aurora-drift-2 { from { transform: translate(0, 0) scale(1.1); } to { transform: translate(-22%, -14%) scale(0.95); } }
 @keyframes aurora-drift-3 { from { transform: translate(-10%, 6%) scale(1); } to { transform: translate(14%, -12%) scale(1.2); } }
 
-/* Floating starlight particles */
 .particles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .particles i {
   position: absolute;
@@ -253,9 +562,115 @@ const stageLine = computed(() => ({
   100% { transform: translateY(-560px) translateX(18px); opacity: 0; }
 }
 
+/* ===== Wu Tiantian Stage: Night Sakura Moonlight (Deep Rose-Plum Velvet + Silver-Pink Petals) ===== */
+.stage-wtt {
+  --c-text-primary: #fff3f8;
+  --c-text-muted: rgba(252, 224, 238, 0.72);
+  --c-surface: rgba(31, 15, 38, 0.74);
+  --c-surface-strong: rgba(46, 22, 49, 0.84);
+  --c-border-glass: rgba(249, 182, 214, 0.28);
+  --c-bar-track: rgba(10, 4, 16, 0.46);
+  --c-primary: #f472b6;
+  --c-accent: var(--c-accent-raw);
+  --shadow-tint: 0%;
+
+  border: 1px solid rgba(249, 178, 212, 0.38);
+  background:
+    radial-gradient(circle at 50% -6%, rgba(255, 228, 242, 0.2), transparent 56%),
+    radial-gradient(circle at 14% 22%, rgba(236, 72, 153, 0.2), transparent 46%),
+    radial-gradient(circle at 88% 82%, rgba(244, 180, 216, 0.18), transparent 48%),
+    linear-gradient(165deg, #2b1430 0%, #1c0e25 52%, #29122e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 226, 240, 0.22),
+    0 0 26px rgba(236, 108, 169, 0.2);
+  color: var(--c-text-primary);
+}
+
+.stage-wtt :deep(.card) {
+  box-shadow: 0 6px 18px rgba(10, 4, 18, 0.34);
+}
+
+.stage-wtt :deep(.portrait-frame) {
+  border-color: color-mix(in srgb, var(--c-accent) 42%, rgba(249, 168, 212, 0.56));
+  background: radial-gradient(circle at 50% 22%, rgba(255, 224, 240, 0.22), rgba(32, 14, 38, 0.86) 76%);
+  box-shadow:
+    0 10px 28px rgba(10, 4, 18, 0.52),
+    0 0 26px rgba(244, 114, 182, 0.28);
+}
+
+.blush-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(56px);
+  pointer-events: none;
+}
+.blush-glow.b1 {
+  top: -20%;
+  left: -10%;
+  width: 58%;
+  height: 52%;
+  background: rgba(244, 114, 182, 0.34);
+  animation: blush-drift 16s ease-in-out infinite alternate;
+}
+.blush-glow.b2 {
+  bottom: -22%;
+  right: -12%;
+  width: 56%;
+  height: 52%;
+  background: rgba(255, 224, 240, 0.22);
+  animation: blush-drift 20s ease-in-out infinite alternate-reverse;
+}
+@keyframes blush-drift {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(16%, 10%) scale(1.1); }
+}
+
+.petals {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.petal {
+  position: absolute;
+  top: -22px;
+  opacity: 0;
+  animation: petal-fall linear infinite;
+  will-change: transform, opacity;
+}
+
+.petal i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 85% 15% 75% 25% / 75% 25% 85% 15%;
+  background: linear-gradient(135deg, #ffffff 0%, #ffe0f0 48%, #f9a8d4 100%);
+  box-shadow: 0 0 8px rgba(255, 210, 232, 0.55);
+  animation: petal-sway ease-in-out infinite alternate;
+}
+
+.petal.soft i {
+  background: linear-gradient(135deg, #ffffff 0%, #fff0f7 60%, #fbcfe8 100%);
+}
+
+@keyframes petal-fall {
+  0%   { transform: translate3d(0, -18px, 0) rotate(0deg); opacity: 0; }
+  10%  { opacity: 0.9; }
+  78%  { opacity: 0.78; }
+  100% { transform: translate3d(var(--drift-x, 24px), 780px, 0) rotate(var(--spin, 240deg)); opacity: 0; }
+}
+
+@keyframes petal-sway {
+  0%   { transform: translateX(-7px) rotateX(0deg) rotateY(0deg); }
+  50%  { transform: translateX(7px) rotateX(34deg) rotateY(40deg); }
+  100% { transform: translateX(-5px) rotateX(-24deg) rotateY(72deg); }
+}
+
 /* Portrait stage & conic halo */
 .portrait-zone {
-  --pws: min(82vw, 330px);
+  --pws: min(76vw, 310px);
   --pwh: calc(var(--pws) * 1216 / 832);
   position: relative;
   width: 100%;
@@ -290,6 +705,10 @@ const stageLine = computed(() => ({
   opacity: 0.4;
   animation-duration: 17s;
   animation-direction: reverse;
+}
+.halo-wtt {
+  opacity: 0.56;
+  filter: blur(20px);
 }
 
 @keyframes halo-rotate {

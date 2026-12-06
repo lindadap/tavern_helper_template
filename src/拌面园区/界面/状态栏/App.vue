@@ -25,12 +25,15 @@ import {
 } from '../../park-fame';
 import {
   getHeroineLockState,
+  getPendingDayJoinMilestones,
+  getPendingWutiantianStories,
   resolveLvqingqingStage,
+  sortPendingMilestones,
   type StoryMilestoneMeta,
   type StoryMilestonesMap,
 } from '../../story-milestones';
 import { executeStoryMilestone, readChatStoryMilestones } from './story-scripts';
-import type { MapOccupant } from './map-data';
+import type { HeroineMapEntry, MapOccupant } from './map-data';
 import { readRosterArchive, writeRosterArchive, type RosterArchiveMap } from './roster-archive';
 
 const props = defineProps<{ source: 'tavern' | 'preview' }>();
@@ -72,18 +75,31 @@ const initialFameSeed =
           ? generateRandomFameSeed()
           : DEFAULT_FAME_SEED)
     : DEFAULT_FAME_SEED;
-const rawFame = ref<ParkFameState>(
-  initialFameLoaded.exists
-    ? initialFameLoaded.state
-    : settleParkFameForDay(undefined, data.value.系统.天数, archive.value, initialFameSeed).state,
-);
-const fame = computed<ParkFameState>(
-  () => settleParkFameForDay(rawFame.value, data.value.系统.天数, archive.value, rawFame.value.seed).state,
-);
 const milestoneViewCtx = computed(() => ({
   currentFloorId: props.source === 'tavern' ? floorId : undefined,
   latestFloorId: latestFloorId.value,
 }));
+const rawFame = ref<ParkFameState>(
+  initialFameLoaded.exists
+    ? initialFameLoaded.state
+    : settleParkFameForDay(
+        undefined,
+        data.value.系统.天数,
+        archive.value,
+        initialFameSeed,
+        milestoneViewCtx.value,
+      ).state,
+);
+const fame = computed<ParkFameState>(
+  () =>
+    settleParkFameForDay(
+      rawFame.value,
+      data.value.系统.天数,
+      archive.value,
+      rawFame.value.seed,
+      milestoneViewCtx.value,
+    ).state,
+);
 const effectiveLvqingqingStage = computed(() =>
   resolveLvqingqingStage(
     data.value.吕青青.塑形度,
@@ -106,7 +122,21 @@ const pendingMilestones = computed<StoryMilestoneMeta[]>(() => {
   if (lvqingqingLockState.value.status === 'ready' && lvqingqingLockState.value.milestone) {
     list.push(lvqingqingLockState.value.milestone);
   }
-  return list;
+  const dayJoins = getPendingDayJoinMilestones(
+    data.value.系统.天数,
+    data.value.吴恬恬.已入园,
+    milestones.value,
+    milestoneViewCtx.value,
+  );
+  const wttStories = getPendingWutiantianStories(
+    data.value.系统.天数,
+    data.value.吴恬恬.已入园,
+    data.value.吴恬恬.已结算阶段,
+    milestones.value,
+    milestoneViewCtx.value,
+  );
+  list.push(...dayJoins, ...wttStories);
+  return sortPendingMilestones(list);
 });
 const message = ref('');
 const pending = ref(false);
@@ -119,7 +149,13 @@ async function ensureFamePersistedOnLatestFloor() {
   if (props.source !== 'tavern' || !canEditMap.value) return;
   const loaded = readParkFame('tavern');
   const seed = loaded.exists ? loaded.state.seed : rawFame.value.seed;
-  const res = settleParkFameForDay(loaded.exists ? loaded.state : undefined, data.value.系统.天数, archive.value, seed);
+  const res = settleParkFameForDay(
+    loaded.exists ? loaded.state : undefined,
+    data.value.系统.天数,
+    archive.value,
+    seed,
+    { latestFloorId: latestFloorId.value },
+  );
   rawFame.value = res.state;
   if (!loaded.exists || res.changed) {
     await writeParkFame('tavern', res.state);
@@ -155,11 +191,42 @@ onBeforeUnmount(() => {
   if (floorTimer !== undefined) clearInterval(floorTimer);
 });
 
+const heroineEntries = computed<HeroineMapEntry[]>(() => {
+  const list: HeroineMapEntry[] = [
+    {
+      id: '吕青青',
+      name: '吕青青',
+      location: data.value.吕青青.位置,
+      colorHex: '#6393df',
+      stageLabel: effectiveLvqingqingStage.value,
+    },
+  ];
+  if (data.value.吴恬恬.已入园) {
+    list.push({
+      id: '吴恬恬',
+      name: '吴恬恬',
+      location: data.value.吴恬恬.位置,
+      colorHex: '#f48fb1',
+      stageLabel: data.value.吴恬恬.已结算阶段,
+    });
+  }
+  return list;
+});
+
 const occupants = computed<MapOccupant[]>(() => {
   const list: MapOccupant[] = [
     { id: 'player', name: '你', kind: 'player', location: data.value.系统.玩家位置 },
-    { id: 'lvqingqing', name: '吕青青', kind: 'heroine', location: data.value.吕青青.位置 },
+    { id: 'lvqingqing', name: '吕青青', kind: 'heroine', location: data.value.吕青青.位置, color: '#6393df' },
   ];
+  if (data.value.吴恬恬.已入园) {
+    list.push({
+      id: 'wutiantian',
+      name: '吴恬恬',
+      kind: 'heroine',
+      location: data.value.吴恬恬.位置,
+      color: '#f48fb1',
+    });
+  }
   for (const [name, member] of Object.entries(data.value.名册)) {
     list.push({
       id: `roster:${name}`,
@@ -361,6 +428,9 @@ async function handleTriggerMilestone(milestoneId: string) {
       archive.value,
     );
     milestones.value = res.nextMilestones;
+    if (res.nextFame) {
+      rawFame.value = res.nextFame;
+    }
     if (props.source === 'preview') {
       preview!.value = res.nextData;
     } else {
@@ -384,11 +454,13 @@ async function handleTriggerMilestone(milestoneId: string) {
     :day="data.系统.天数"
     :time-slot="data.系统.时段"
     :heroine="data.吕青青"
+    :wutiantian="data.吴恬恬"
     :effective-stage="effectiveLvqingqingStage"
     :heroine-lock-state="lvqingqingLockState"
     :pending-milestones="pendingMilestones"
     :action-busy="pending || mapBusy"
     :player-location="data.系统.玩家位置"
+    :heroine-entries="heroineEntries"
     :occupants="occupants"
     :roster="data.名册"
     :archive="archive"
@@ -398,6 +470,7 @@ async function handleTriggerMilestone(milestoneId: string) {
     :map-notice="mapNotice"
     :roster-notice="rosterNotice"
     :can-edit-map="canEditMap"
+    :auto-tutorial-allowed="source === 'tavern' && canEditMap"
     @special-event="advance"
     @trigger-milestone="handleTriggerMilestone"
     @start-battle="startArenaBattle"

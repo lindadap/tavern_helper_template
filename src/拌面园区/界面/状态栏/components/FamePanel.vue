@@ -43,6 +43,8 @@ const remainingToNextTier = computed(() => {
   if (spec.nextThreshold === null) return 0;
   return Math.max(0, spec.nextThreshold - props.fame.fame);
 });
+
+const recentBonuses = computed(() => [...(props.fame.bonuses ?? [])].slice(-5).reverse());
 </script>
 
 <template>
@@ -94,6 +96,13 @@ const remainingToNextTier = computed(() => {
                 <path d="M6 11l6-6 6 6" />
               </svg>
               <span>上次 +{{ fame.lastGain }} 名</span>
+            </span>
+            <span v-else-if="fame.bonusTotal > 0" class="gain-badge">
+              <svg class="up-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V5" />
+                <path d="M6 11l6-6 6 6" />
+              </svg>
+              <span>事件加成 +{{ fame.bonusTotal }} 名</span>
             </span>
             <span v-else-if="fame.lastSettledDay > 0" class="gain-muted">上次无变动</span>
             <span v-else class="gain-muted">新园挂牌起步</span>
@@ -192,6 +201,28 @@ const remainingToNextTier = computed(() => {
         <p v-else class="empty-contrib">
           暂无外派在岗成员，可在 3F 老板办公室外派异种娘提升园区排名。
         </p>
+      </div>
+
+      <div v-if="recentBonuses.length > 0" class="fame-card bonus-card">
+        <div class="card-head">
+          <span class="card-title">事件与剧情口碑加成</span>
+          <span class="card-sub bonus-total-chip">累计 +{{ formatNumber(fame.bonusTotal) }} 名</span>
+        </div>
+
+        <ul class="bonus-list">
+          <li v-for="item in recentBonuses" :key="item.id" class="bonus-row">
+            <div class="bonus-main">
+              <div class="bonus-title-line">
+                <span class="bonus-kind" :class="item.source === 'milestone' ? 'is-story' : 'is-event'">
+                  {{ item.source === 'milestone' ? '专属剧情' : '园区事件' }}
+                </span>
+                <span class="bonus-title">{{ item.title }}</span>
+              </div>
+              <span v-if="item.reason" class="bonus-reason">{{ item.reason }}</span>
+            </div>
+            <span class="bonus-gain">+{{ item.gain }} 名</span>
+          </li>
+        </ul>
       </div>
     </div>
   </section>
@@ -628,6 +659,86 @@ const remainingToNextTier = computed(() => {
   font-size: 11px;
   line-height: 1.5;
   color: var(--c-text-muted);
+}
+
+.bonus-total-chip {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.bonus-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bonus-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.bonus-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.bonus-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bonus-kind {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.bonus-kind.is-story {
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.bonus-kind.is-event {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+.bonus-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-text-primary);
+}
+
+.bonus-reason {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--c-text-muted);
+}
+
+.bonus-gain {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #5eead4;
+  white-space: nowrap;
 }
 
 @media (max-width: 390px) {

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { EMOTIONS } from '../../../schema';
+import type { AnyEmotion } from '../../../schema';
 
-type Emotion = (typeof EMOTIONS)[number];
-defineProps<{ emotion: Emotion }>();
+defineProps<{ emotion: AnyEmotion }>();
 
 const emojiByEmotion = {
   平静: '😌',
@@ -10,10 +9,11 @@ const emojiByEmotion = {
   发情: '😍',
   生气: '😠',
   暴怒: '🤬',
+  吃醋: '😤',
   委屈: '🥺',
   无语: '😑',
   害羞: '😳',
-} as const satisfies Record<Emotion, string>;
+} as const satisfies Record<AnyEmotion, string>;
 </script>
 
 <template>

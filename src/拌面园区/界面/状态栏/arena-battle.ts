@@ -1,4 +1,9 @@
-import { LVQINGQING_COMBAT_POWER, ROSTER_SOFT_CAP, Schema } from '../../schema';
+import {
+  LVQINGQING_COMBAT_POWER,
+  ROSTER_SOFT_CAP,
+  Schema,
+  WUTIANTIAN_COMBAT_POWER,
+} from '../../schema';
 import {
   formatHeteromorphPromptBrief,
   rollHeteromorphSpec,
@@ -51,6 +56,14 @@ export function buildArenaBattlePrompt(
     const diffText = diff >= 0 ? `+${diff}` : `${diff}`;
     allyLines.push(
       `- 吕青青（核心主角）：隐藏战力 ${lqqPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${diffText}；当前为第${stageInfo.stageIndex}阶段「${data.吕青青.$阶段}」→ 阶段加值 +${stageInfo.bonus}（综合固定修正 ${diff + stageInfo.bonus >= 0 ? `+${diff + stageInfo.bonus}` : `${diff + stageInfo.bonus}`}）。`,
+    );
+  }
+  if (data.吴恬恬.已入园 && (userAction.includes('吴恬恬') || userAction.includes('恬恬'))) {
+    const wttPower = data.吴恬恬._战力 ?? WUTIANTIAN_COMBAT_POWER;
+    const diff = powerDiffModifier(wttPower, opponent.combatPower);
+    const diffText = diff >= 0 ? `+${diff}` : `${diff}`;
+    allyLines.push(
+      `- 吴恬恬（核心主角·平时隐藏实力、擅近身锁技）：隐藏战力 ${wttPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${diffText}。`,
     );
   }
 

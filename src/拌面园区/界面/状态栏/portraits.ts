@@ -1,8 +1,10 @@
-import type { EMOTIONS } from '../../schema';
+import type { EMOTIONS, NutritionStage, WutiantianEmotion } from '../../schema';
 
 export type PortraitEntry = string | readonly string[];
 export type PortraitPool = Record<string, PortraitEntry>;
 export type EmotionPortraitPool = Record<(typeof EMOTIONS)[number], readonly string[]>;
+export type WutiantianEmotionPool = Record<WutiantianEmotion, readonly string[]>;
+export type WutiantianStagePortraitMap = Record<NutritionStage, WutiantianEmotionPool>;
 
 export const LVQINGQING_PORTRAITS: EmotionPortraitPool = {
   平静: [
@@ -54,6 +56,164 @@ export const LVQINGQING_PORTRAITS: EmotionPortraitPool = {
 
 // Backward-compatible alias for single-heroine callers.
 export const PORTRAITS: EmotionPortraitPool = LVQINGQING_PORTRAITS;
+
+const WUTIANTIAN_OVERWEIGHT_PORTRAITS = ['https://i.meee.com.tw/Ri1LUhW.png'] as const;
+
+// 83 verified stage x emotion portraits for Wu Tiantian (7 emotions: 平静/开心/发情/生气/吃醋/委屈/害羞; 超重 shares 1 portrait).
+export const WUTIANTIAN_STAGE_PORTRAITS: WutiantianStagePortraitMap = {
+  初始: {
+    平静: ['https://i.meee.com.tw/riAZuGK.png'],
+    开心: ['https://i.meee.com.tw/OtQTmmE.png'],
+    发情: ['https://i.meee.com.tw/6o6UyWm.png'],
+    生气: ['https://i.meee.com.tw/T0lrsnG.png'],
+    吃醋: ['https://i.meee.com.tw/HEllIYn.png'],
+    委屈: [
+      'https://i.meee.com.tw/xRgwxHa.png',
+      'https://i.meee.com.tw/u1ucF3d.png',
+    ],
+    害羞: [
+      'https://i.meee.com.tw/oNFRjdt.png',
+      'https://i.meee.com.tw/wx4pjFv.png',
+    ],
+  },
+  纤细: {
+    平静: ['https://i.meee.com.tw/tjQb8TG.png'],
+    开心: [
+      'https://i.meee.com.tw/yMczcCr.png',
+      'https://i.meee.com.tw/0c0X9oI.png',
+      'https://i.meee.com.tw/18EqgrB.png',
+    ],
+    发情: [
+      'https://i.meee.com.tw/6DzvnSe.png',
+      'https://i.meee.com.tw/QsZ0AUK.png',
+      'https://i.meee.com.tw/9VZbKm2.png',
+      'https://i.meee.com.tw/aYd0NJ2.png',
+      'https://i.meee.com.tw/xOkpBmp.png',
+      'https://i.meee.com.tw/mQQ9SgC.png',
+      'https://i.meee.com.tw/7vGUqu3.png',
+      'https://i.meee.com.tw/FIpHDv3.png',
+    ],
+    生气: ['https://i.meee.com.tw/7Tweto9.png'],
+    吃醋: [
+      'https://i.meee.com.tw/FxFHiGy.png',
+      'https://i.meee.com.tw/izg2oRv.png',
+    ],
+    委屈: [
+      'https://i.meee.com.tw/UFSG216.png',
+      'https://i.meee.com.tw/eGqKPAf.png',
+      'https://i.meee.com.tw/tGW32Bj.png',
+      'https://i.meee.com.tw/WL7yv4G.png',
+    ],
+    害羞: [
+      'https://i.meee.com.tw/8iVJOHm.png',
+      'https://i.meee.com.tw/W5xtP1u.png',
+      'https://i.meee.com.tw/rFVFFr3.png',
+      'https://i.meee.com.tw/EE7QAvm.png',
+      'https://i.meee.com.tw/hiItwEd.png',
+      'https://i.meee.com.tw/uLu7SIW.png',
+      'https://i.meee.com.tw/t7UJrEL.png',
+    ],
+  },
+  匀称: {
+    平静: [
+      'https://i.meee.com.tw/vpjCsGp.png',
+      'https://i.meee.com.tw/ooK2omt.png',
+      'https://i.meee.com.tw/2AQukdA.png',
+    ],
+    开心: [
+      'https://i.meee.com.tw/1MxVb6K.png',
+      'https://i.meee.com.tw/H5qlDSC.png',
+      'https://i.meee.com.tw/7sGiI96.png',
+      'https://i.meee.com.tw/DMoCLdh.png',
+    ],
+    发情: [
+      'https://i.meee.com.tw/E8PJnDH.png',
+      'https://i.meee.com.tw/8Yskhg7.png',
+      'https://i.meee.com.tw/kE1ZCct.png',
+      'https://i.meee.com.tw/dTLrfV8.png',
+      'https://i.meee.com.tw/b2o5WNg.png',
+      'https://i.meee.com.tw/iP4JsDo.png',
+    ],
+    生气: ['https://i.meee.com.tw/jTakRlK.png'],
+    吃醋: ['https://i.meee.com.tw/DYFL3Vy.png'],
+    委屈: [
+      'https://i.meee.com.tw/9oA6eox.png',
+      'https://i.meee.com.tw/DfrlGbR.png',
+    ],
+    害羞: [
+      'https://i.meee.com.tw/J0balMC.png',
+      'https://i.meee.com.tw/D2kSsFB.png',
+      'https://i.meee.com.tw/80OclVX.png',
+    ],
+  },
+  丰满: {
+    平静: [
+      'https://i.meee.com.tw/0JhvCPW.png',
+      'https://i.meee.com.tw/ux4ScRL.png',
+      'https://i.meee.com.tw/elblFto.png',
+      'https://i.meee.com.tw/YJ6hgEg.png',
+      'https://i.meee.com.tw/7eqvUuh.png',
+      'https://i.meee.com.tw/HrsNi2K.png',
+    ],
+    开心: [
+      'https://i.meee.com.tw/xlw7MsP.png',
+      'https://i.meee.com.tw/bw8jfHz.png',
+      'https://i.meee.com.tw/0Twf0gy.png',
+      'https://i.meee.com.tw/QH2qwka.png',
+      'https://i.meee.com.tw/YGIxHTx.png',
+      'https://i.meee.com.tw/KzBirdq.png',
+      'https://i.meee.com.tw/KXfzL6q.png',
+    ],
+    发情: [
+      'https://i.meee.com.tw/ddwANMO.png',
+      'https://i.meee.com.tw/OPLJI7b.png',
+      'https://i.meee.com.tw/93n8KJ2.png',
+      'https://i.meee.com.tw/Jq2mDpu.png',
+    ],
+    生气: ['https://i.meee.com.tw/OEi93aJ.png'],
+    吃醋: [
+      'https://i.meee.com.tw/cn3dn0Y.png',
+      'https://i.meee.com.tw/rxoh1T7.png',
+    ],
+    委屈: [
+      'https://i.meee.com.tw/6PMe3KM.png',
+      'https://i.meee.com.tw/Dt3tMiw.png',
+      'https://i.meee.com.tw/PcHTfJm.png',
+      'https://i.meee.com.tw/3Xeo5f2.png',
+    ],
+    害羞: [
+      'https://i.meee.com.tw/V4k6plA.png',
+      'https://i.meee.com.tw/COs5b42.png',
+      'https://i.meee.com.tw/JTRfFVd.png',
+    ],
+  },
+  超重: {
+    平静: WUTIANTIAN_OVERWEIGHT_PORTRAITS,
+    开心: WUTIANTIAN_OVERWEIGHT_PORTRAITS,
+    发情: WUTIANTIAN_OVERWEIGHT_PORTRAITS,
+    生气: WUTIANTIAN_OVERWEIGHT_PORTRAITS,
+    吃醋: WUTIANTIAN_OVERWEIGHT_PORTRAITS,
+    委屈: WUTIANTIAN_OVERWEIGHT_PORTRAITS,
+    害羞: WUTIANTIAN_OVERWEIGHT_PORTRAITS,
+  },
+};
+
+export function makeWutiantianPortraitKey(stage: NutritionStage, emotion: WutiantianEmotion): string {
+  return `${stage}:${emotion}`;
+}
+
+export const WUTIANTIAN_PORTRAIT_POOL: PortraitPool = Object.fromEntries(
+  (Object.entries(WUTIANTIAN_STAGE_PORTRAITS) as [NutritionStage, WutiantianEmotionPool][]).flatMap(
+    ([stage, pool]) =>
+      (Object.entries(pool) as [WutiantianEmotion, readonly string[]][]).map(([emotion, urls]) => [
+        makeWutiantianPortraitKey(stage, emotion),
+        urls,
+      ]),
+  ),
+);
+
+// Backward-compatible alias pointing to Wu Tiantian's initial-stage emotion map.
+export const WUTIANTIAN_PORTRAITS: WutiantianEmotionPool = WUTIANTIAN_STAGE_PORTRAITS.初始;
 
 export function normalizePortraitList(entry: PortraitEntry | undefined): readonly string[] {
   if (!entry) return [];

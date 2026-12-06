@@ -61,6 +61,7 @@ function readCurrentMilestones(): {
 async function syncChatSidecars(
   changes: Record<string, OutpostDelta>,
   currentDay: number,
+  latestFloorId?: number,
   prunedMilestones?: StoryMilestonesMap,
 ) {
   if (typeof getVariables !== 'function' || typeof updateVariablesWith !== 'function') return;
@@ -73,7 +74,13 @@ async function syncChatSidecars(
       : { nextArchive: currentArchive, changedNames: [] as string[] };
 
     const safeDay = Number.isFinite(currentDay) && currentDay >= 1 ? Math.floor(currentDay) : 1;
-    const fameRes = settleParkFameForDay(vars?.[FAME_KEY], safeDay, nextArchive, generateRandomFameSeed());
+    const fameRes = settleParkFameForDay(
+      vars?.[FAME_KEY],
+      safeDay,
+      nextArchive,
+      generateRandomFameSeed(),
+      { latestFloorId },
+    );
 
     if (changedNames.length === 0 && !fameRes.changed && !prunedMilestones) return;
 
@@ -119,7 +126,23 @@ async function start() {
       latestFloorId,
     });
     const currentDay = Number(variables?.stat_data?.系统?.天数 ?? 1);
-    void syncChatSidecars(outpostChanges, currentDay, prunedChanged ? milestones : undefined);
+    let milestonesToPersist = prunedChanged ? milestones : undefined;
+    // If Wu Tiantian joined via freeform chat dialogue (without clicking the Day 7 button),
+    // automatically record her exact join day so +8d / +20d exclusive story timers start accurately.
+    const prevWttJoined = previous?.stat_data?.吴恬恬?.已入园 === true;
+    const nextWttJoined = variables?.stat_data?.吴恬恬?.已入园 === true;
+    if (!prevWttJoined && nextWttJoined && !milestones.wtt_join_day7?.unlocked) {
+      const safeJoinDay = Number.isFinite(currentDay) && currentDay >= 1 ? Math.floor(currentDay) : 1;
+      milestonesToPersist = {
+        ...milestones,
+        wtt_join_day7: {
+          unlocked: true,
+          messageId: latestFloorId !== undefined && latestFloorId >= 0 ? latestFloorId : 0,
+          day: safeJoinDay,
+        },
+      };
+    }
+    void syncChatSidecars(outpostChanges, currentDay, latestFloorId, milestonesToPersist);
   });
   console.info('[拌面园区] 单角色变量结构已注册');
 }

@@ -107,7 +107,25 @@ function onPortraitError() {
         @error="onPortraitError"
       />
       <div v-else class="portrait-placeholder">
-        <span class="placeholder-text">{{ allFailed ? '立绘加载失败' : '暂无该情绪立绘' }}</span>
+        <svg
+          v-if="!allFailed"
+          class="placeholder-emblem"
+          viewBox="0 0 88 88"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M24 38 L20 18 L37 29" />
+          <path d="M64 38 L68 18 L51 29" />
+          <circle cx="44" cy="48" r="22" />
+          <path d="M36 46 Q39 43 42 46" />
+          <path d="M46 46 Q49 43 52 46" />
+          <path d="M40 55 Q44 58 48 55" />
+        </svg>
+        <span class="placeholder-text">{{ allFailed ? '立绘加载失败' : `${heroineName} · 待添加立绘` }}</span>
       </div>
       <span class="frame-gloss" aria-hidden="true"></span>
       <span v-if="canSwitch && activeIndex >= 0" class="portrait-switch-badge" aria-hidden="true">
@@ -229,16 +247,22 @@ function onPortraitError() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   color: var(--c-text-muted);
 }
-.placeholder-text { font-size: 12px; letter-spacing: 2px; }
+.placeholder-emblem {
+  width: 64px;
+  height: 64px;
+  opacity: 0.62;
+  color: var(--c-accent);
+}
+.placeholder-text { font-size: 12px; letter-spacing: 1.5px; }
 
 .portrait-caption {
   font-size: 12px;
   letter-spacing: 3px;
   color: var(--c-text-muted);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  text-shadow: 0 1px 4px color-mix(in srgb, rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.55) var(--shadow-tint, 0%));
 }
 
 @keyframes portrait-fade-in {

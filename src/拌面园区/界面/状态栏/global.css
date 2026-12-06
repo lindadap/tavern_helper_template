@@ -13,6 +13,7 @@
 [data-emotion='发情'] { --c-accent-raw: #ff7eb6; }
 [data-emotion='生气'] { --c-accent-raw: #ff9838; }
 [data-emotion='暴怒'] { --c-accent-raw: #ef4444; }
+[data-emotion='吃醋'] { --c-accent-raw: #c084fc; }
 [data-emotion='委屈'] { --c-accent-raw: #93c5fd; }
 [data-emotion='无语'] { --c-accent-raw: #9ca3af; }
 [data-emotion='害羞'] { --c-accent-raw: #fda4af; }
@@ -21,6 +22,13 @@
 [data-stage='暧昧期'] { --c-stage-raw: #fbbf24; }
 [data-stage='恋爱期'] { --c-stage-raw: #c4b5fd; }
 [data-stage='妻子期'] { --c-stage-raw: #fb7185; }
+
+/* Wu Tiantian 5 nutrition stages (luminous night-sakura palette) */
+[data-stage='初始'] { --c-stage-raw: #cbd5e1; }
+[data-stage='纤细'] { --c-stage-raw: #fbcfe8; }
+[data-stage='匀称'] { --c-stage-raw: #f9a8d4; }
+[data-stage='丰满'] { --c-stage-raw: #f472b6; }
+[data-stage='超重'] { --c-stage-raw: #fb7185; }
 
 html, body {
   margin: 0;

@@ -1,12 +1,23 @@
-import { stageOf, type CompanyLocation, type EMOTIONS, type TimeSlot } from './schema';
+import {
+  stageOf,
+  type AnyEmotion,
+  type CompanyLocation,
+  type NutritionStage,
+  type TimeSlot,
+} from './schema';
+import type { FameRewardRange } from './park-fame';
 
 export const STORY_MILESTONES_KEY = 'banmian_story_milestones';
 
-export type HeroineEmotion = (typeof EMOTIONS)[number];
+export type HeroineEmotion = AnyEmotion;
 
 export interface StoryMilestoneAfterPatch {
-  /** Progress value set after completion (guaranteed to exceed threshold). */
-  shapingAfter: number;
+  /** Progress value set after completion for Lvqingqing shaping milestones. */
+  shapingAfter?: number;
+  /** True for heroines joining the park via this milestone (e.g. Wu Tiantian Day 7+). */
+  joinHeroine?: boolean;
+  nutritionAfter?: number;
+  settledStageAfter?: NutritionStage;
   dayDelta: number;
   timeSlot: TimeSlot;
   playerLocation: CompanyLocation;
@@ -21,9 +32,25 @@ export interface StoryMilestoneMeta {
   id: string;
   heroineId: string;
   heroineName: string;
+  /**
+   * - 'progress': gates shaping thresholds (Lvqingqing 90/180/270)
+   * - 'day_join': triggers when day >= minDay and heroine has not yet joined
+   * - 'heroine_story': triggers when joined heroine has spent >= minDaysInPark days in park and matches requiredStage
+   */
+  triggerKind?: 'progress' | 'day_join' | 'heroine_story';
+  /** Minimum calendar day required for 'day_join' milestones (triggers on any day >= minDay so +5 day skips never miss). */
+  minDay?: number;
+  /** Minimum elapsed days since the heroine joined the park for 'heroine_story' milestones. */
+  minDaysInPark?: number;
+  /** Required settled nutrition stage for 'heroine_story' milestones. */
+  requiredStage?: NutritionStage;
+  /** Display priority when multiple milestones are ready simultaneously (lower number appears first). */
+  priority?: number;
   threshold: number;
   fromStage: string;
   toStage: string;
+  /** Optional short badge override (e.g. '新成员入园') instead of 'fromStage → toStage'. */
+  stageBadgeLabel?: string;
   title: string;
   /** Short spoiler-free teaser shown inside the confirmation dialog. */
   teaser: string;
@@ -33,6 +60,8 @@ export interface StoryMilestoneMeta {
   requiresConfirmed?: boolean;
   /** Short badge text shown on meter when threshold is reached before prerequisite is met. */
   prerequisiteHint?: string;
+  /** Floating park fame rank bonus scaled by public visibility (baseline ~50). */
+  fameReward?: FameRewardRange;
   after: StoryMilestoneAfterPatch;
 }
 
@@ -60,6 +89,12 @@ export const STORY_MILESTONES: readonly StoryMilestoneMeta[] = [
     title: '猫娘咖啡厅的乌龙约会',
     teaser: '趁着周末午后天朗气清，带最近神经绷得太紧的青青去商业街新开的猫娘主题咖啡厅散散心。',
     mode: 'script',
+    fameReward: {
+      min: 54,
+      max: 66,
+      publicEffect: 'strong',
+      reason: '商业街百猫咖啡厅公开同行，昔日高危黑猫温顺反差引来不少瞩目',
+    },
     after: {
       shapingAfter: 95,
       dayDelta: 1,
@@ -81,6 +116,12 @@ export const STORY_MILESTONES: readonly StoryMilestoneMeta[] = [
     title: '暖风里的旧梦魇',
     teaser: '夜深之后在三楼办公室翻开编号 LQ-07 封存的底层卷宗，下楼偶遇抱着三条干毛巾准备洗澡的青青。',
     mode: 'script',
+    fameReward: {
+      min: 36,
+      max: 46,
+      publicEffect: 'private',
+      reason: '深夜私密疗愈彻底解开心结，园区内在风貌更显温润安稳',
+    },
     after: {
       shapingAfter: 185,
       dayDelta: 1,
@@ -104,6 +145,12 @@ export const STORY_MILESTONES: readonly StoryMilestoneMeta[] = [
     mode: 'script',
     requiresConfirmed: true,
     prerequisiteHint: '待确认爱恋',
+    fameReward: {
+      min: 50,
+      max: 62,
+      publicEffect: 'moderate',
+      reason: '体检日公开签署终身伴侣建档，成为全园与业界赞叹的温情典范',
+    },
     after: {
       shapingAfter: 300,
       dayDelta: 1,
@@ -113,6 +160,101 @@ export const STORY_MILESTONES: readonly StoryMilestoneMeta[] = [
       heroinePresent: true,
       emotion: '开心',
       voice: '青青这辈子都是老公的老婆了,绝对不许松手!',
+    },
+  },
+  {
+    id: 'wtt_join_day7',
+    heroineId: '吴恬恬',
+    heroineName: '吴恬恬',
+    triggerKind: 'day_join',
+    minDay: 7,
+    priority: 20,
+    threshold: 7,
+    fromStage: '未入园',
+    toStage: '初始',
+    stageBadgeLabel: '新成员入园',
+    title: '雨夜接回的小公主',
+    teaser: '深秋雨夜，你在异种转让公示板最底下翻到一条零元弃养帖——自掏专车运费，去园区大门接回一只瘦弱的银渐层猫娘。',
+    mode: 'script',
+    fameReward: {
+      min: 28,
+      max: 38,
+      publicEffect: 'private',
+      reason: '雨夜自掏运费救下被弃养的病弱银渐层猫娘，暖心善举在异种圈子里悄悄传开',
+    },
+    after: {
+      joinHeroine: true,
+      nutritionAfter: 20,
+      settledStageAfter: '初始',
+      dayDelta: 0,
+      timeSlot: '夜晚',
+      playerLocation: '医疗室',
+      heroineLocation: '医疗室',
+      heroinePresent: true,
+      emotion: '委屈',
+      voice: '这里暖呼呼的,王子殿下真的不会再丢下恬恬了吗?',
+    },
+  },
+  {
+    id: 'wtt_day8_pillar',
+    heroineId: '吴恬恬',
+    heroineName: '吴恬恬',
+    triggerKind: 'heroine_story',
+    minDaysInPark: 8,
+    requiredStage: '匀称',
+    priority: 21,
+    threshold: 8,
+    fromStage: '匀称',
+    toStage: '匀称',
+    stageBadgeLabel: '入园8天 · 匀称专属',
+    title: '午后苦药与石柱后的暗爪',
+    teaser: '午后三楼办公室里正哄着赖在怀里的恬恬喝温胃中药，邻区宏达公司的周副总带着一只脾气不小的狸花猫娘上门拜访。',
+    mode: 'script',
+    fameReward: {
+      min: 44,
+      max: 54,
+      publicEffect: 'moderate',
+      reason: '邻区同行宏达公司周副总专程拜访，对园区养育水准赞不绝口并在业内传开',
+    },
+    after: {
+      dayDelta: 0,
+      timeSlot: '黄昏',
+      playerLocation: '办公区',
+      heroineLocation: '办公区',
+      heroinePresent: true,
+      emotion: '开心',
+      voice: '敢对主人龇牙的坏猫教训完啦,快摸摸恬恬的头嘛!',
+    },
+  },
+  {
+    id: 'wtt_day20_reporters',
+    heroineId: '吴恬恬',
+    heroineName: '吴恬恬',
+    triggerKind: 'heroine_story',
+    minDaysInPark: 20,
+    requiredStage: '丰满',
+    priority: 22,
+    threshold: 20,
+    fromStage: '丰满',
+    toStage: '丰满',
+    stageBadgeLabel: '入园20天 · 丰满专属',
+    title: '冰雪神女与被窝里的大猫饼',
+    teaser: '市政融媒体与多家生活频道记者团来园专访，一楼中庭花园外却突然安静得出奇——忙完回到黑漆漆的卧室，床上似乎多了一团软乎乎的东西。',
+    mode: 'script',
+    fameReward: {
+      min: 56,
+      max: 68,
+      publicEffect: 'strong',
+      reason: '市政融媒体与多家生活频道来园深度专访，高冷银白猫娘的惊艳出镜瞬间引爆全城热议',
+    },
+    after: {
+      dayDelta: 0,
+      timeSlot: '夜晚',
+      playerLocation: '老板卧室',
+      heroineLocation: '老板卧室',
+      heroinePresent: true,
+      emotion: '开心',
+      voice: '被窝捂得好暖和,王子殿下今晚要一直抱着恬恬睡哦!',
     },
   },
 ];
@@ -200,7 +342,83 @@ export function isMilestoneUnlocked(
 }
 
 export function getHeroineMilestones(heroineId: string): StoryMilestoneMeta[] {
-  return STORY_MILESTONES.filter(m => m.heroineId === heroineId).sort((a, b) => a.threshold - b.threshold);
+  return STORY_MILESTONES.filter(
+    m => m.heroineId === heroineId && (m.triggerKind ?? 'progress') === 'progress',
+  ).sort((a, b) => a.threshold - b.threshold);
+}
+
+/**
+ * Resolves the calendar day Wu Tiantian officially joined the park from the unlock ledger
+ * (or falls back to day 7 for legacy/manual saves where she is already joined without a ledger entry).
+ */
+export function resolveWutiantianJoinDay(
+  wutiantianJoined: boolean,
+  milestones: StoryMilestonesMap,
+  ctx: MilestoneViewContext = {},
+): number | null {
+  if (!wutiantianJoined) return null;
+  if (isMilestoneUnlocked('wtt_join_day7', milestones, ctx)) {
+    const recDay = Number(milestones.wtt_join_day7?.day);
+    if (Number.isFinite(recDay) && recDay >= 1) return Math.floor(recDay);
+  }
+  return 7;
+}
+
+/**
+ * Returns joined-heroine conditional exclusive stories ready to trigger
+ * (e.g. Wu Tiantian >= 8 days in park & 匀称, or >= 20 days in park & 丰满).
+ */
+export function getPendingWutiantianStories(
+  currentDay: number,
+  wutiantianJoined: boolean,
+  settledStage: NutritionStage,
+  milestones: StoryMilestonesMap,
+  ctx: MilestoneViewContext = {},
+): StoryMilestoneMeta[] {
+  if (!wutiantianJoined || !Number.isFinite(currentDay)) return [];
+  const joinDay = resolveWutiantianJoinDay(wutiantianJoined, milestones, ctx);
+  if (joinDay === null) return [];
+  const daysInPark = Math.floor(currentDay) - joinDay;
+  const out: StoryMilestoneMeta[] = [];
+  for (const item of STORY_MILESTONES) {
+    if (item.triggerKind !== 'heroine_story' || item.heroineId !== '吴恬恬') continue;
+    if (item.minDaysInPark !== undefined && daysInPark < item.minDaysInPark) continue;
+    if (item.requiredStage !== undefined && settledStage !== item.requiredStage) continue;
+    if (isMilestoneUnlocked(item.id, milestones, ctx)) continue;
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * Returns day-gated new-heroine arrival milestones ready to trigger.
+ * Uses `currentDay >= minDay` so +5-day time skips (e.g. Day 2 -> Day 7 or Day 3 -> Day 8) never miss the arrival.
+ */
+export function getPendingDayJoinMilestones(
+  currentDay: number,
+  wutiantianJoined: boolean,
+  milestones: StoryMilestonesMap,
+  ctx: MilestoneViewContext = {},
+): StoryMilestoneMeta[] {
+  if (!Number.isFinite(currentDay)) return [];
+  const out: StoryMilestoneMeta[] = [];
+  for (const item of STORY_MILESTONES) {
+    if (item.triggerKind !== 'day_join') continue;
+    const minDay = item.minDay ?? item.threshold;
+    if (currentDay < minDay) continue;
+    if (item.heroineId === '吴恬恬' && wutiantianJoined) continue;
+    if (isMilestoneUnlocked(item.id, milestones, ctx)) continue;
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * Sorts simultaneously pending milestones in narrative priority order
+ * (Lvqingqing stage breakthroughs first, Wu Tiantian entrance second).
+ */
+export function sortPendingMilestones(list: readonly StoryMilestoneMeta[]): StoryMilestoneMeta[] {
+  return [...list].sort((a, b) => (a.priority ?? 10) - (b.priority ?? 10) || a.threshold - b.threshold);
 }
 
 export interface HeroineLockState {

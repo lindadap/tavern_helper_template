@@ -49,6 +49,26 @@ export const FAME_TIERS: readonly FameTierSpec[] = [
   { name: '行业传奇名园', minFame: 1500, nextThreshold: null, nextName: null },
 ] as const;
 
+export type FameBonusSource = 'event' | 'milestone';
+export type PublicEffectLevel = 'strong' | 'moderate' | 'mild' | 'private';
+
+export interface FameRewardRange {
+  min: number;
+  max: number;
+  publicEffect: PublicEffectLevel;
+  reason: string;
+}
+
+export interface ParkFameBonusRecord {
+  id: string;
+  source: FameBonusSource;
+  title: string;
+  reason: string;
+  day: number;
+  floorId?: number;
+  gain: number;
+}
+
 export interface ParkFameCycleRecord {
   cycleDay: number;
   gain: number;
@@ -64,8 +84,15 @@ export interface ParkFameState {
   tier: FameTierName;
   lastSettledDay: number;
   lastGain: number;
+  bonusTotal: number;
   cycles: Record<string, ParkFameCycleRecord>;
+  bonuses: ParkFameBonusRecord[];
   seed: number;
+}
+
+export interface FameViewContext {
+  currentFloorId?: number;
+  latestFloorId?: number;
 }
 
 export interface ArchiveLikeMember {
@@ -169,6 +196,20 @@ export function fameTierOf(fame: number): FameTierSpec {
   return FAME_TIERS[0];
 }
 
+export function rollFameReward(
+  range: FameRewardRange | undefined,
+  rng: () => number = Math.random,
+): number {
+  if (!range) return 0;
+  const lo = Math.max(0, Math.round(Math.min(range.min, range.max)));
+  const hi = Math.max(lo, Math.round(Math.max(range.min, range.max)));
+  if (hi <= 0) return 0;
+  if (lo === hi) return lo;
+  const r = rng();
+  const clampedR = Number.isFinite(r) ? Math.max(0, Math.min(0.999999999, r)) : 0.5;
+  return lo + Math.floor(clampedR * (hi - lo + 1));
+}
+
 export function createInitialParkFame(seed?: number): ParkFameState {
   const resolvedSeed = seed !== undefined ? normalizeSeed(seed) : generateRandomFameSeed();
   return {
@@ -178,7 +219,9 @@ export function createInitialParkFame(seed?: number): ParkFameState {
     tier: '无名小园',
     lastSettledDay: 0,
     lastGain: 0,
+    bonusTotal: 0,
     cycles: {},
+    bonuses: [],
     seed: resolvedSeed,
   };
 }
@@ -186,26 +229,65 @@ export function createInitialParkFame(seed?: number): ParkFameState {
 function rebuildDerivedFields(
   initialRank: number,
   cycles: Record<string, ParkFameCycleRecord>,
+  bonuses: ParkFameBonusRecord[],
   seed: number,
 ): ParkFameState {
   const safeInitial = Math.max(1, Math.min(TOTAL_PARKS, Math.round(initialRank || INITIAL_RANK)));
-  const ordered = Object.values(cycles).sort((a, b) => a.cycleDay - b.cycleDay);
-  let totalFame = 0;
-  for (const record of ordered) {
-    totalFame += Math.max(0, Math.round(record.gain));
+  const orderedCycles = Object.values(cycles).sort((a, b) => a.cycleDay - b.cycleDay);
+  let cycleFame = 0;
+  for (const record of orderedCycles) {
+    cycleFame += Math.max(0, Math.round(record.gain));
   }
-  const latest = ordered.length > 0 ? ordered[ordered.length - 1] : undefined;
+  let bonusTotal = 0;
+  for (const bonus of bonuses) {
+    bonusTotal += Math.max(0, Math.round(bonus.gain));
+  }
+  const totalFame = cycleFame + bonusTotal;
+  const latestCycle = orderedCycles.length > 0 ? orderedCycles[orderedCycles.length - 1] : undefined;
   const rank = Math.max(1, safeInitial - totalFame);
   return {
     initialRank: safeInitial,
     fame: totalFame,
     rank,
     tier: fameTierOf(totalFame).name,
-    lastSettledDay: latest ? latest.cycleDay : 0,
-    lastGain: latest ? latest.gain : 0,
+    lastSettledDay: latestCycle ? latestCycle.cycleDay : 0,
+    lastGain: latestCycle ? latestCycle.gain : 0,
+    bonusTotal,
     cycles,
+    bonuses,
     seed,
   };
+}
+
+function sanitizeBonuses(raw: unknown): ParkFameBonusRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: ParkFameBonusRecord[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    const title = typeof rec.title === 'string' ? rec.title.trim() : '';
+    const gain = Math.max(0, Math.round(Number(rec.gain) || 0));
+    if (!id || !title || gain <= 0 || seen.has(id)) continue;
+    seen.add(id);
+    const source: FameBonusSource = rec.source === 'milestone' ? 'milestone' : 'event';
+    const reason = typeof rec.reason === 'string' ? rec.reason.trim() : '';
+    const rawDay = Math.floor(Number(rec.day));
+    const day = Number.isFinite(rawDay) && rawDay >= 1 ? rawDay : 1;
+    const rawFloor = Number(rec.floorId);
+    const floorId = Number.isFinite(rawFloor) && rawFloor >= 0 ? Math.floor(rawFloor) : undefined;
+    out.push({
+      id,
+      source,
+      title,
+      reason,
+      day,
+      ...(floorId !== undefined ? { floorId } : {}),
+      gain,
+    });
+  }
+  return out;
 }
 
 export function sanitizeParkFame(raw: unknown, fallbackSeed = DEFAULT_FAME_SEED): ParkFameState {
@@ -258,7 +340,8 @@ export function sanitizeParkFame(raw: unknown, fallbackSeed = DEFAULT_FAME_SEED)
     }
   }
 
-  return rebuildDerivedFields(initialRank, cleanCycles, seed);
+  const cleanBonuses = sanitizeBonuses(obj.bonuses);
+  return rebuildDerivedFields(initialRank, cleanCycles, cleanBonuses, seed);
 }
 
 export function computeArchiveCycleContribution(
@@ -288,16 +371,92 @@ export function computeArchiveCycleContribution(
   return { totalStaff, excellent, solid, slacking, gain };
 }
 
+function filterBonusesForContext(
+  bonuses: readonly ParkFameBonusRecord[],
+  safeDay: number,
+  viewCtx?: FameViewContext,
+): { kept: ParkFameBonusRecord[]; pruned: boolean } {
+  const latestFloor =
+    viewCtx?.latestFloorId !== undefined && Number.isFinite(viewCtx.latestFloorId) && viewCtx.latestFloorId >= 0
+      ? Math.floor(viewCtx.latestFloorId)
+      : undefined;
+  const currentFloor =
+    viewCtx?.currentFloorId !== undefined && Number.isFinite(viewCtx.currentFloorId) && viewCtx.currentFloorId >= 0
+      ? Math.floor(viewCtx.currentFloorId)
+      : undefined;
+
+  const kept: ParkFameBonusRecord[] = [];
+  let pruned = false;
+  for (const b of bonuses) {
+    if (b.floorId !== undefined) {
+      // Exact floor-based rewind & historical snapshot protection.
+      if (latestFloor !== undefined && b.floorId > latestFloor) {
+        pruned = true;
+        continue;
+      }
+      if (currentFloor !== undefined && b.floorId > currentFloor) {
+        continue;
+      }
+      kept.push(b);
+      continue;
+    }
+    if (b.day > safeDay) {
+      pruned = true;
+      continue;
+    }
+    kept.push(b);
+  }
+  return { kept, pruned };
+}
+
 /**
- * Deterministically reconciles 5-day fame cycles up to `currentDay`.
+ * Records a floating-gain reputation bonus from a time-advance event or breakthrough story.
+ * Deduplicates by `record.id` so the same milestone/event instance never double-counts.
+ */
+export function applyParkFameBonus(
+  rawState: unknown,
+  record: ParkFameBonusRecord,
+  fallbackSeed?: number,
+): { state: ParkFameState; added: boolean } {
+  const base = sanitizeParkFame(rawState, fallbackSeed ?? DEFAULT_FAME_SEED);
+  const gain = Math.max(0, Math.round(Number(record.gain) || 0));
+  const id = record.id.trim();
+  const title = record.title.trim();
+  if (!id || !title || gain <= 0) {
+    return { state: base, added: false };
+  }
+  if (base.bonuses.some(b => b.id === id)) {
+    return { state: base, added: false };
+  }
+  const cleanRecord: ParkFameBonusRecord = {
+    id,
+    source: record.source === 'milestone' ? 'milestone' : 'event',
+    title,
+    reason: record.reason.trim(),
+    day: Math.max(1, Math.floor(Number(record.day) || 1)),
+    ...(record.floorId !== undefined && Number.isFinite(record.floorId) && record.floorId >= 0
+      ? { floorId: Math.floor(record.floorId) }
+      : {}),
+    gain,
+  };
+  const nextBonuses = [...base.bonuses, cleanRecord];
+  return {
+    state: rebuildDerivedFields(base.initialRank, base.cycles, nextBonuses, base.seed),
+    added: true,
+  };
+}
+
+/**
+ * Deterministically reconciles 5-day fame cycles and floor-bound event/story bonuses up to `currentDay`.
  * - Settles any crossed 5-day milestones (Day 5, 10, 15, ...) once each.
- * - Rolls back future cycles cleanly if the player deletes/rewinds messages to an earlier day.
+ * - Rolls back future cycles & deleted-floor bonuses cleanly when the player deletes/rewinds messages.
  */
 export function settleParkFameForDay(
   rawState: unknown,
   currentDay: number,
   archive: Record<string, ArchiveLikeMember> | undefined,
   fallbackSeed?: number,
+  viewCtx?: FameViewContext,
 ): { state: ParkFameState; changed: boolean; newlySettled: ParkFameCycleRecord[] } {
   const hadRawObject = Boolean(rawState && typeof rawState === 'object');
   const seedFallback = fallbackSeed ?? DEFAULT_FAME_SEED;
@@ -338,14 +497,20 @@ export function settleParkFameForDay(
     }
   }
 
-  const nextState = rebuildDerivedFields(base.initialRank, nextCycles, base.seed);
+  const { kept: nextBonuses, pruned: bonusPruned } = filterBonusesForContext(base.bonuses, safeDay, viewCtx);
+  if (bonusPruned) {
+    changed = true;
+  }
+
+  const nextState = rebuildDerivedFields(base.initialRank, nextCycles, nextBonuses, base.seed);
   if (
     !changed &&
     (nextState.fame !== base.fame ||
       nextState.rank !== base.rank ||
       nextState.tier !== base.tier ||
       nextState.lastSettledDay !== base.lastSettledDay ||
-      nextState.lastGain !== base.lastGain)
+      nextState.lastGain !== base.lastGain ||
+      nextState.bonusTotal !== base.bonusTotal)
   ) {
     changed = true;
   }

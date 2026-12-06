@@ -1,12 +1,15 @@
 import {
   pickLvqingqingLocation,
   pickNpcLocation,
+  pickWutiantianLocation,
   ROSTER_SOFT_CAP,
   type CompanyLocation,
+  type NutritionStage,
   type RosterMember,
   type TimeSlot,
 } from '../../schema';
 import { formatHeteromorphPromptBrief, rollHeteromorphSpec, type RolledHeteromorph } from '../../heteromorph-pool';
+import { rollFameReward, type FameRewardRange, type PublicEffectLevel } from '../../park-fame';
 
 export type HeroineStage = '宠物期' | '暧昧期' | '恋爱期' | '妻子期';
 
@@ -14,6 +17,9 @@ export interface AdvanceContext {
   day: number;
   shaping: number;
   stage: HeroineStage;
+  wutiantianJoined?: boolean;
+  wutiantianStage?: NutritionStage;
+  wutiantianNutrition?: number;
   rosterCount?: number;
   roster?: Record<string, RosterMember>;
 }
@@ -28,7 +34,41 @@ export interface CommonEvent {
   category: '关系变好' | '关系变差' | '现代物品惊奇' | '猫娘闯祸' | '温馨日常' | '新人入园';
   title: string;
   outline: string;
+  fameReward?: FameRewardRange;
+  /** Optional Wu Tiantian nutrition delta guidance applied during this event. */
+  wttNutritionDelta?: number;
+  wttNutritionReason?: string;
+  /** Marks true stomach-relapse drop so backend skips +5/day recovery during the 5-day sick span. */
+  wttStomachRelapse?: boolean;
+  /** Forces both player and Wu Tiantian into this room at event start/end. */
+  forcedLocation?: CompanyLocation;
+  /** Forces time slot for night/evening-specific events. */
+  forcedTimeSlot?: TimeSlot;
+  /** Optional eligibility predicate evaluated against AdvanceContext. */
+  isEligible?: (ctx: AdvanceContext) => boolean;
 }
+
+export interface AdvanceFameBonus {
+  id: string;
+  title: string;
+  reason: string;
+  gain: number;
+  publicEffect: PublicEffectLevel;
+}
+
+export const REPORTER_EARLY_FAME_REWARD: FameRewardRange = {
+  min: 26,
+  max: 36,
+  publicEffect: 'strong',
+  reason: '融媒体记者回访专访发布，园区育成实力口碑大涨',
+};
+
+export const REPORTER_LATE_FAME_REWARD: FameRewardRange = {
+  min: 30,
+  max: 42,
+  publicEffect: 'strong',
+  reason: '高阶双标专访出圈报道，园区知名度与口碑双双飙升',
+};
 
 // Exclusive event weight when the current phase slot is still available (50%).
 export const EXCLUSIVE_WEIGHT = 0.5;
@@ -41,6 +81,12 @@ export const COMMON_EVENT_POOL: CommonEvent[] = [
     id: 'bond_sunbath_pile',
     category: '关系变好',
     title: '猫娘叠在一起晒太阳',
+    fameReward: {
+      min: 3,
+      max: 7,
+      publicEffect: 'mild',
+      reason: '园内猫娘和谐共处，温和口碑在街坊间悄悄传开',
+    },
     outline:
       '【视角要求】先聚焦园区1F办公区阳光落地窗前的猫娘们，{{user}}暂不介入，直到故事末尾推门回来才撞见结果。' +
       '午后阳光斜斜铺在地毯上，暖洋洋得让人犯困。原本各占山头、平时还有点互相戒备的猫娘们不知不觉往最暖和的那块阳光里挪，' +
@@ -51,6 +97,12 @@ export const COMMON_EVENT_POOL: CommonEvent[] = [
     id: 'bond_snack_truce',
     category: '关系变好',
     title: '半包小鱼干的休战协议',
+    fameReward: {
+      min: 3,
+      max: 7,
+      publicEffect: 'mild',
+      reason: '园内氛围融洽，异种娘社会化适应口碑小幅提升',
+    },
     outline:
       '【视角要求】先写园区餐厅里吕青青与另一只平时有点怕她的猫娘（或园区其他异种娘）之间的互动，{{user}}暂不介入。' +
       '起因是那只猫娘在厨房够不到高处的零食罐，吕青青路过时冷着脸顺手替她拿下来，对方受宠若惊分了她半包鱼干。' +
@@ -60,6 +112,12 @@ export const COMMON_EVENT_POOL: CommonEvent[] = [
     id: 'bond_grooming_nap',
     category: '关系变好',
     title: '午后大厅的意外合群',
+    fameReward: {
+      min: 3,
+      max: 7,
+      publicEffect: 'mild',
+      reason: '园区日常安稳和睦，照护口碑小幅上升',
+    },
     outline:
       '【视角要求】全程先聚焦园区1F办公区休息处的异种娘们，{{user}}在末尾才推门回来看到结果。' +
       '午后空调检修短暂停了一会儿，几只异种娘热得无精打采，吕青青嘴上嫌吵却默默把最凉快的瓷砖地和风扇位让出一半，还顺手帮旁边打瞌睡的小猫娘挡住刺眼阳光。' +
@@ -117,6 +175,12 @@ export const COMMON_EVENT_POOL: CommonEvent[] = [
     id: 'modern_supply_unboxing',
     category: '现代物品惊奇',
     title: '补给车的大采购开箱',
+    fameReward: {
+      min: 4,
+      max: 8,
+      publicEffect: 'mild',
+      reason: '园区舍得采购丰盛生鲜物资的好名声顺着配送圈传开',
+    },
     outline:
       '园区每周一次的无人补给车送来几大箱生活与生鲜采购物资，摆满了1F餐厅长桌。琳琅满目的冷冻鲜鱼、果冻甜品和零食罐对吕青青来说全是新大陆——' +
       '她盯着生鲜箱挪不动步、尾巴不受控地轻轻甩动，还偷偷往自己怀里多塞了两包小鱼干。' +
@@ -182,9 +246,178 @@ export const COMMON_EVENT_POOL: CommonEvent[] = [
     id: 'intake_new_heteromorph',
     category: '新人入园',
     title: '政府押送新异种娘入园',
+    fameReward: {
+      min: 12,
+      max: 20,
+      publicEffect: 'moderate',
+      reason: '政府部门再度委派接收难驯异种娘，园区业内背书明显增强',
+    },
     outline:
       '政府武装押送队突然送来一名新移交的危险/难驯异种娘，五花大绑带进了园区大厅或地下训练场交接。' +
       '请先写出交接时的紧张与反差气氛，让这位新异种娘鲜活亮相，并在结尾留出空间让{{user}}决定是立刻派人上斗兽场按服还是直接送进B1调教室观察。',
+  },
+];
+
+// Wu Tiantian event pool (merged at equal weight with COMMON_EVENT_POOL strictly after 吴恬恬.已入园 === true).
+export const WUTIANTIAN_EVENT_POOL: CommonEvent[] = [
+  // --- 0. 真胃病发作 · 突然清减与讨亲亲（仅在已养出肉感后触发，强制落点异种娘宿舍） ---
+  {
+    id: 'wtt_daily_stomach_relapse',
+    category: '温馨日常',
+    title: '被窝里瘦了一圈的小病猫',
+    forcedLocation: '异种娘宿舍',
+    forcedTimeSlot: '夜晚',
+    wttNutritionDelta: -25,
+    wttNutritionReason: '换季受凉真胃病发作，连日肠胃虚耗导致体重明显清减',
+    wttStomachRelapse: true,
+    isEligible: ctx => {
+      if (!ctx.wutiantianJoined) return false;
+      const stage = ctx.wutiantianStage ?? '初始';
+      const nut = ctx.wutiantianNutrition ?? 20;
+      return (stage === '纤细' && nut >= 65) || stage === '匀称' || stage === '丰满' || stage === '超重';
+    },
+    outline:
+      '【反差细节】平时装胃疼争宠时吴恬恬会主动往怀里挤，可真正胃病发作时，她反而因为害怕像从前那样被嫌弃「病秧子太麻烦」，一声不吭躲回2F异种娘宿舍自己忍着。' +
+      '换季受凉加上连日肠胃虚耗，吴恬恬的老胃病真的犯了，连晚饭都没去餐厅露面。等{{user}}察觉不对劲、推开异种娘宿舍房门找过去时，只见房间里没开大灯，鼓起小小一团的被窝里传来压抑的细碎轻哼。' +
+      '{{user}}走近掀开被角将她抱起来时，掌心清晰地触到一阵让人心疼的落差——明明前阵子才好不容易把她喂养得圆润了些，可这几天的胃痛消耗竟让她肉眼可见地瘦了一大圈：宽松的白色睡裙空荡荡地挂在肩头，手腕细得一握就合拢，连原本软乎乎的小脸颊都清减下去，衬得那双泛着水雾的浅蓝圆眼越发大而可怜（正文中严禁出现具体斤数或体重数字，用衣领变松、锁骨与腰肢变薄的手感呈现）。' +
+      '被{{user}}抓包后，额角冒着细汗的恬恬委屈得银白猫耳贴在发间，小手攥紧{{user}}的衣襟把微凉的脸蛋贴上来，一边怕被嫌麻烦地小声道歉，一边又脆弱又黏人地仰起泛白的小嘴唇，软绵绵讨要{{user}}亲亲她的额头和嘴角，哑着嗓子撒娇说「药太苦了没用……{{user}}亲亲恬恬、再帮恬恬捂着胃，恬恬才能好起来……」，留出充足空间让{{user}}心疼地哄她、亲吻安抚并贴手暖胃。',
+  },
+
+  // --- 1. 关系变好（主角不参与过程，末尾推门撞见结果） ---
+  {
+    id: 'wtt_bond_tail_tease',
+    category: '关系变好',
+    title: '被当成逗猫棒的蓬松银尾',
+    fameReward: {
+      min: 3,
+      max: 7,
+      publicEffect: 'mild',
+      reason: '园内两只招牌猫娘相处融洽的趣闻在熟客间传开',
+    },
+    outline:
+      '【视角要求】先聚焦园区1F办公区软垫旁，{{user}}暂不介入，直到故事末尾推门回来才撞见结果。' +
+      '午后吴恬恬吃饱犯困，趴在软垫上一边看童话绘本，身后那条毛发厚实的银白渐变大尾巴无意识地一晃一晃。' +
+      '路过的吕青青本想冷着脸巡视领地，视线却死死黏在了那截晃来晃去的蓬松尾尖上，猫科狩猎本能逐渐压过理智，忍不住伸手扑按了一下。' +
+      '吴恬恬回头看清是青青，没生气也没躲，只客气轻声说了句「青青姐要是喜欢，轻一点玩也没关系的，别弄乱人家的裙子就好」，随后竟真的慢悠悠晃着尾巴陪这位冷面大姐头玩了半下午。' +
+      '等{{user}}忙完推门进来时，正好撞见吕青青蹲在垫子边一脸严肃扑尾巴、两只猫气氛微妙融洽的画面。',
+  },
+  {
+    id: 'wtt_bond_kitchen_soup',
+    category: '关系变好',
+    title: '深夜小灶的半碗热奶汤',
+    fameReward: {
+      min: 3,
+      max: 7,
+      publicEffect: 'mild',
+      reason: '园区夜间照护周到，异种娘安心定居的口碑小幅上升',
+    },
+    wttNutritionDelta: 8,
+    wttNutritionReason: '深夜在餐厅小灶喝了温热好消化的养胃奶汤',
+    outline:
+      '【视角要求】先聚焦夜间1F餐厅小厨房，{{user}}暂不介入，在末尾下楼找水喝时撞见结果。' +
+      '园区里一只刚来不久、还不习惯环境的猫娘半夜饿醒溜进厨房，对着冷柜发呆不敢乱翻。恰好下楼温养胃甜汤的吴恬恬遇见了她；' +
+      '虽然恬恬嘴上依旧清冷客气地自称「人家」、表示只是顺手多热了一小盅，却默默把温热好消化的奶汤分了对方半碗，毕竟挨过饿的她最看不得别人半夜饿肚子。' +
+      '等{{user}}下楼时，正好看见一大一小两只猫娘隔着餐桌安静捧着热碗小口喝汤的温馨一幕。',
+  },
+
+  // --- 2. 关系变差（争宠/暗流修罗场，留口子等 {{user}} 出面端水） ---
+  {
+    id: 'wtt_conflict_greentea_stomach',
+    category: '关系变差',
+    title: '恰到好处的微风与胃疼',
+    outline:
+      '{{user}}正在1F办公区夸奖另一只表现不错的异种娘（或吕青青），顺手摸了摸对方的头。' +
+      '一直安静坐在不远处的吴恬恬见状放下茶杯走了过来，先顶着一脸无辜的浅蓝圆眼温声向对方道歉：「对不起打扰姐姐了，不用管人家，{{user}}先陪她说完也没关系的……」' +
+      '话音未落，她银白猫耳耷拉成八字，小手按住胃口软绵绵往{{user}}怀里一靠，小声说走廊吹了风、胃突然有点发凉站不住，只想借{{user}}的手心捂一下下。' +
+      '被硬生生挤开并打断摸头的另一只异种娘看得气鼓鼓却又挑不出她半点错处，而埋在{{user}}胸口装虚弱的恬恬身后银白猫尾正悄悄翘起晃动，急需{{user}}出面端水安抚两边。',
+  },
+  {
+    id: 'wtt_conflict_secret_lesson',
+    category: '关系变差',
+    title: '茶水间拐角后的低头刺头',
+    fameReward: {
+      min: 4,
+      max: 8,
+      publicEffect: 'mild',
+      reason: '园区刚入园的刺头迅速服管，外界纷纷称赞园长御下有方',
+    },
+    wttNutritionDelta: -8,
+    wttNutritionReason: '背着主人在走廊拐角私下压制挑衅刺头，消耗了一点体力',
+    outline:
+      '园区里一只脾气暴躁的新异种娘因不服管教，在走廊当众冲{{user}}龇牙哈气；当时的吴恬恬立刻怕生似的缩进{{user}}怀里小声说害怕。' +
+      '可没过多久，恬恬借口去餐厅拿温水让{{user}}先回办公室等她，独自折返。' +
+      '等{{user}}觉得时间有点久、寻去茶水间走廊拐角查看时，只见刚才还凶神恶煞的刺头异种娘正脸色发白地贴墙站着、连大气都不敢喘，一看见恬恬的眼神就本能缩脖子；' +
+      '而吴恬恬正慢条斯理理好宽松的米色针织袖口，转头看见{{user}}，瞬间收起全部冷意，迈着小碎步扑过来甜甜自称「恬恬」撒娇讨抱，对刚才拐角里发生了什么既不承认也不解释，留给{{user}}追问或观察。',
+  },
+
+  // --- 3. 现代物品惊奇（围绕怕冷/贪吃温热美食的专属反差） ---
+  {
+    id: 'wtt_modern_rice_cooker',
+    category: '现代物品惊奇',
+    title: '二十四小时不冷的魔法白锅',
+    wttNutritionDelta: 8,
+    wttNutritionReason: '在餐厅守着保温电饭煲又多盛了一小碗温热山药鱼片粥',
+    outline:
+      '以前总被迫吃冰冷硬窝窝头的吴恬恬，在1F餐厅第一次发现恒温电饭煲与智能炖盅的「保温功能」——明明早上煮好的山药鱼片粥，到了下午掀开盖子竟然还是冒着热气、软糯滚烫的。' +
+      '她蹲在吧台边双手托腮盯了保温指示灯足足半小时，湿漉漉的浅蓝圆眼满是震撼；等{{user}}走进餐厅时，她认真拉住{{user}}的衣袖小声分享自己的猜想，怀疑锅底是不是住着一只不睡觉帮主人看火的火系小精灵，并眼巴巴暗示既然粥还热着能不能再盛一小碗。',
+  },
+  {
+    id: 'wtt_modern_hand_warmer',
+    category: '现代物品惊奇',
+    title: '掌心里的恒温小暖炉',
+    wttNutritionDelta: 5,
+    wttNutritionReason: '暖手宝护住娇弱肠胃，减少了受凉带来的养分消耗',
+    outline:
+      '天气微凉，{{user}}塞给吴恬恬一只充电式毛绒暖手宝让她捂胃。恬恬捧着这个没有火苗也不会变冷、摸起来还软乎乎发热的小东西惊奇不已，先是小心翼翼贴在耳尖试温度，接着塞进宽松开衫里贴住小腹，舒服得银白猫耳轻轻颤动。' +
+      '可捂着捂着，她突然停下来仰起脸望着{{user}}，小声带点小茶味地发愁：「虽然这个小团子很暖和……但如果恬恬一直用它，{{user}}是不是以后就不亲手帮恬恬揉胃了呀？」说着便想把暖手宝退回来换主人的手。',
+  },
+
+  // --- 4. 猫娘闯祸（贪吃长肉 + 半途讨夸闯祸现场） ---
+  {
+    id: 'wtt_trouble_midnight_pastry',
+    category: '猫娘闯祸',
+    title: '鼓囊囊的腮帮与半盒奶油泡芙',
+    wttNutritionDelta: 15,
+    wttNutritionReason: '深夜溜进餐厅偷吃了半盒热烤奶香奶油泡芙',
+    outline:
+      '深夜{{user}}路过1F餐厅，听见冰箱门轻轻合上的细响。推门一看，白天在别人面前清冷如高岭银雪的吴恬恬正穿着宽松睡裙蹲在流理台边，偷吃{{user}}留作明天下午茶的热烤奶香泡芙。' +
+      '被抓包时她两边脸颊塞得鼓鼓囊囊像只藏食的小仓鼠，嘴角还沾着一抹白奶油；见躲不过去，她非但不跑，反而端着剩下一半的盒子仰头眼巴巴瞅着{{user}}，含糊不清地小声辩解「恬恬看它快凉了才好心帮它保温的……而且恬恬留了一半没吃完，{{user}}不夸夸恬恬忍住了吗？」，等着{{user}}上前擦嘴或处置。',
+  },
+  {
+    id: 'wtt_trouble_plate_praise',
+    category: '猫娘闯祸',
+    title: '摆盘到一半的转身惨案',
+    outline:
+      '晚饭前吴恬恬自告奋勇在1F餐厅帮{{user}}摆碗筷，动作笨拙却格外认真。可她刚把三只汤碗排整齐，老毛病就犯了——手里还端着装着温牛奶的杯子，人就迫不及待停下动作扭过头，微垂的浅蓝圆眼亮晶晶盯着{{user}}讨表扬：「{{user}}快看，恬恬摆得整不整齐——」' +
+      '结果光顾着回头等夸没看手底下，杯口一歪，温牛奶哗啦洒了一桌还溅湿了她自己的白裙摆。银白猫耳瞬间啪地耷拉成八字，她举着空了一半的杯子站在原地眼眶微红，手足无措地等{{user}}过来救场。',
+  },
+
+  // --- 5. 温馨日常（高反差萌点日常） ---
+  {
+    id: 'wtt_daily_thunder_sleep',
+    category: '温馨日常',
+    title: '毫无包袱的午睡雷霆睡姿',
+    wttNutritionDelta: 8,
+    wttNutritionReason: '吃饱喝足钻进主卧大睡了一觉，肠胃暖和吸收顺畅',
+    outline:
+      '午后{{user}}回2F老板卧室拿文件，推门发现吃饱喝足的吴恬恬不知何时溜上了自己的大床睡着了。' +
+      '平时在外人面前端庄清冷得像小公主的她，此刻毫无防备地横斜在被窝中央——脑袋埋在床尾软毯里，两条白丝长腿毫无章法地搭在枕头上，宽松的棉质连衣裙睡得卷到了腰际，露出一截随着呼吸一鼓一瘪、软乎乎的温热小肚皮，嘴角甚至还挂着一点晶莹湿意。' +
+      '{{user}}走近床边时她迷迷糊糊半睁开眼，看清是主人后非但没害羞整理衣服，反而软绵绵张开双臂打了个小哈欠，黏糊糊撒娇要{{user}}躺下来陪睡。',
+  },
+  {
+    id: 'wtt_daily_tight_cardigan',
+    category: '温馨日常',
+    title: '扣不上的第三颗开衫纽扣',
+    fameReward: {
+      min: 3,
+      max: 7,
+      publicEffect: 'mild',
+      reason: '园区将瘦弱病猫精心养得白白润润的照护水准在邻里圈口口相传',
+    },
+    isEligible: ctx => ctx.wutiantianJoined === true && (ctx.wutiantianStage ?? '初始') !== '初始',
+    outline:
+      '傍晚换衣服准备出门散步时，吴恬恬在2F异种娘宿舍镜子前磨蹭了半天没出来。{{user}}敲门进去一看，发现她正低头揪着米色针织开衫和内搭连衣裙的腰身发呆——被{{user}}精心喂养的这段日子里她吸收得太好，原本空荡荡的衣服如今被衬得饱满紧致，连脸颊都养出了软糯好捏的肉感（注意严格结合当前已结算养分阶段描写体态，正文中严禁出现任何具体斤数或体重数字）。' +
+      '见{{user}}进来，她耳朵羞得往后贴，既有点怕自己吃太多变圆了被笑话，又悄悄抓起{{user}}的手贴在自己软乎乎的脸颊上小声确认：「{{user}}……恬恬是不是比刚来的时候好抱一点点了？不许嫌恬恬吃得多哦……」',
   },
 ];
 
@@ -255,6 +488,8 @@ export function pickAdvanceEvent(
   let eventOutline = '';
   let isExclusive = false;
   let rolledNewcomer: RolledHeteromorph | undefined;
+  let rewardRange: FameRewardRange | undefined;
+  let pickedCommon: CommonEvent | undefined;
 
   if (canTriggerExclusive && rng() < EXCLUSIVE_WEIGHT) {
     isExclusive = true;
@@ -263,20 +498,29 @@ export function pickAdvanceEvent(
     eventTitle = isEarly ? '记者回访采访（前期）' : '记者回访采访（后期）';
     eventType = '吕青青专属事件';
     eventOutline = buildLvqingqingReporterOutline(ctx.stage);
+    rewardRange = isEarly ? REPORTER_EARLY_FAME_REWARD : REPORTER_LATE_FAME_REWARD;
   } else {
     const canIntake = rosterCount < ROSTER_SOFT_CAP;
-    const eligible = canIntake
+    const baseEligible = canIntake
       ? COMMON_EVENT_POOL
       : COMMON_EVENT_POOL.filter(e => e.id !== 'intake_new_heteromorph');
+    const wttEligible = ctx.wutiantianJoined
+      ? WUTIANTIAN_EVENT_POOL.filter(e => (e.isEligible ? e.isEligible(ctx) : true))
+      : [];
+    const eligible = [...baseEligible, ...wttEligible];
     const candidates = eligible.filter(e => !history.recentCommonIds.includes(e.id));
     const pool = candidates.length > 0 ? candidates : eligible;
     const picked = pool[Math.floor(rng() * pool.length)];
+    pickedCommon = picked;
 
     eventId = picked.id;
     nextHistory.recentCommonIds = [...nextHistory.recentCommonIds, picked.id].slice(-RECENT_COMMON_WINDOW);
     eventTitle = picked.title;
-    eventType = `公共事件·${picked.category}`;
+    eventType = picked.id.startsWith('wtt_')
+      ? `吴恬恬日常事件·${picked.category}`
+      : `公共事件·${picked.category}`;
     eventOutline = picked.outline;
+    rewardRange = picked.fameReward;
 
     if (picked.id === 'intake_new_heteromorph') {
       rolledNewcomer = rollHeteromorphSpec(rng);
@@ -284,7 +528,29 @@ export function pickAdvanceEvent(
     }
   }
 
-  const rolledLocation: CompanyLocation = pickLvqingqingLocation(ctx.stage, nextSlot, rng);
+  const finalSlot: TimeSlot = pickedCommon?.forcedTimeSlot ?? nextSlot;
+  const forcedLocation = pickedCommon?.forcedLocation;
+  const wttNutritionDelta = pickedCommon?.wttNutritionDelta;
+  const wttStomachRelapse = pickedCommon?.wttStomachRelapse === true;
+
+  let fameBonus: AdvanceFameBonus | undefined;
+  if (rewardRange) {
+    const rolledGain = rollFameReward(rewardRange, rng);
+    if (rolledGain > 0) {
+      fameBonus = {
+        id: `event:${eventId}:d${nextDay}`,
+        title: eventTitle,
+        reason: rewardRange.reason,
+        gain: rolledGain,
+        publicEffect: rewardRange.publicEffect,
+      };
+    }
+  }
+
+  const rolledLocation: CompanyLocation = pickLvqingqingLocation(ctx.stage, finalSlot, rng);
+  const rolledWttLocation: CompanyLocation | undefined = ctx.wutiantianJoined
+    ? (forcedLocation ?? pickWutiantianLocation(finalSlot, rng))
+    : undefined;
   const rolledNpcLocations: Record<string, CompanyLocation> = {};
   const npcMoveNotes: string[] = [];
   for (const [name, member] of Object.entries(rosterObj)) {
@@ -292,26 +558,52 @@ export function pickAdvanceEvent(
       rolledNpcLocations[name] = '调教室';
       npcMoveNotes.push(`${name}仍在「调教室」（待调教）`);
     } else {
-      const nextNpcLoc = pickNpcLocation(nextSlot, rng);
+      const nextNpcLoc = pickNpcLocation(finalSlot, rng);
       rolledNpcLocations[name] = nextNpcLoc;
       npcMoveNotes.push(`${name}→「${nextNpcLoc}」`);
     }
   }
+  const wttScheduleSummary = rolledWttLocation
+    ? `；吴恬恬本轮日常活动于「${rolledWttLocation}」（当前已结算阶段：${ctx.wutiantianStage ?? '初始'}）`
+    : '';
   const npcScheduleSummary =
     npcMoveNotes.length > 0 ? `；园区其他名册异种娘动向参考：${npcMoveNotes.join('、')}` : '';
 
+  const forcedLocationLine = forcedLocation
+    ? `【强制落点】本事件固定发生于「${forcedLocation}」，请务必在本回合变量更新中将「吴恬恬.位置」与「系统.玩家位置」均更新为「${forcedLocation}」、「吴恬恬.在场」更新为 true${wttStomachRelapse ? '、「吴恬恬.情绪」更新为「委屈」' : ''}。`
+    : '';
+
+  const nutritionLine =
+    ctx.wutiantianJoined && typeof wttNutritionDelta === 'number' && wttNutritionDelta !== 0
+      ? wttStomachRelapse
+        ? `【胃病发作消耗】本事件因真胃病虚耗，请在本回合变量更新中对「吴恬恬.养分值」执行 delta ${wttNutritionDelta}（原因：${pickedCommon?.wttNutritionReason ?? '胃病虚耗'}）；后台将按病期清减自动重算体态阶段，正文中严禁出现具体体重或斤数数字。`
+        : `【吴恬恬养分变动】本事件请在本回合变量更新中对「吴恬恬.养分值」执行 delta ${wttNutritionDelta > 0 ? `+${wttNutritionDelta}` : wttNutritionDelta}（原因：${pickedCommon?.wttNutritionReason ?? '日常饮食或体力变动'}）。`
+      : '';
+
+  const fameEchoLine = fameBonus
+    ? `【社会反响参考】本事件带来额外园区口碑加成（排名提升 +${fameBonus.gain} 名：${fameBonus.reason}），可在剧情末尾自然带出一两句外界好评或反响（勿直接念出数字）。`
+    : '';
+
+  const wttPersonaSummary = ctx.wutiantianJoined
+    ? `；吴恬恬当前已结算阶段为${ctx.wutiantianStage ?? '初始'}（养分值${ctx.wutiantianNutrition ?? 20}/200，正文中严禁直接报出具体体重数字）`
+    : '';
+
   const prompt = [
     '<TimeAdvanceEvent>',
-    `[时间推进] 距上次互动已过去5天，当前时间来到第${nextDay}天·${nextSlot}（请务必将变量「系统.天数」更新为${nextDay}、「系统.时段」更新为「${nextSlot}」）。`,
+    `[时间推进] 距上次互动已过去5天，当前时间来到第${nextDay}天·${finalSlot}（请务必将变量「系统.天数」更新为${nextDay}、「系统.时段」更新为「${finalSlot}」）。`,
     `请先用2-3句话自然过渡这5天的园区日常，再严格围绕以下随机事件大纲展开剧情：`,
     `【${eventType}｜${eventTitle}】`,
     eventOutline,
-    `【园区动向刷新】经过这5天，吕青青本轮按阶段日常倾向自然活动于「${rolledLocation}」${npcScheduleSummary}（若上方事件本身明确发生在其他具体地点，以事件实际落点为准）；请务必在本回合变量更新中，按正文结束时的实际场景同步更新「吕青青.位置」、「吕青青.在场」、「系统.玩家位置」及对应名册成员位置。`,
-    `要求：紧扣人物当前阶段人设（吕青青当前为${ctx.stage}，塑形度${ctx.shaping}），结尾自然留出给{{user}}介入或回应的空间。`,
+    `【园区动向刷新】经过这5天，吕青青本轮按阶段日常倾向自然活动于「${rolledLocation}」${wttScheduleSummary}${npcScheduleSummary}（若上方事件本身明确发生在其他具体地点，以事件实际落点为准）；请务必在本回合变量更新中，按正文结束时的实际场景同步更新「吕青青.位置」、「吕青青.在场」${rolledWttLocation ? '、「吴恬恬.位置」、「吴恬恬.在场」' : ''}、「系统.玩家位置」及对应名册成员位置。`,
+    ...(forcedLocationLine ? [forcedLocationLine] : []),
+    ...(nutritionLine ? [nutritionLine] : []),
+    ...(fameEchoLine ? [fameEchoLine] : []),
+    `要求：紧扣人物当前阶段人设（吕青青当前为${ctx.stage}，塑形度${ctx.shaping}${wttPersonaSummary}），结尾自然留出给{{user}}介入或回应的空间。`,
     '</TimeAdvanceEvent>',
   ].join('\n');
 
   const involvesLvqingqing = isExclusive || eventOutline.includes('吕青青');
+  const involvesWutiantian = eventId.startsWith('wtt_') || eventOutline.includes('吴恬恬');
 
   return {
     prompt,
@@ -320,10 +612,15 @@ export function pickAdvanceEvent(
     eventTitle,
     isExclusive,
     involvesLvqingqing,
+    involvesWutiantian,
     nextDay,
-    nextSlot,
+    nextSlot: finalSlot,
     rolledLocation,
+    rolledWttLocation,
     rolledNpcLocations,
     rolledNewcomer,
+    fameBonus,
+    wttNutritionDelta,
+    forcedLocation,
   };
 }

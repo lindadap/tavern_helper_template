@@ -1,14 +1,19 @@
 import {
   BATTLE_IDLE_SHUTOFF_TURNS,
   isCityLocation,
-  normalizeLocation,
   normalizeMapLocation,
+  normalizeWutiantianEmotion,
+  NUTRITION_STAGES,
+  nutritionStageOf,
   obedienceStageOf,
   pickLvqingqingLocation,
   pickNpcLocation,
+  pickWutiantianLocation,
+  settleWutiantianNutrition,
   stageOf,
   TIME_SLOTS,
   trustStageOf,
+  type NutritionStage,
   type OutpostDelta,
   type TimeSlot,
 } from '../../schema';
@@ -20,6 +25,16 @@ import {
 
 export function clampShapingChange(previous: number, proposed: number) {
   return Math.max(0, Math.min(300, Math.max(previous - 5, Math.min(previous + 7, proposed))));
+}
+
+export function clampNutritionChange(previous: number, proposed: number) {
+  return Math.max(0, Math.min(200, Math.round(Math.max(previous - 25, Math.min(previous + 30, proposed)))));
+}
+
+function asNutritionStage(raw: unknown, fallbackValue: number): NutritionStage {
+  return (NUTRITION_STAGES as readonly string[]).includes(String(raw))
+    ? (String(raw) as NutritionStage)
+    : nutritionStageOf(fallbackValue);
 }
 
 export interface PostUpdateContext {
@@ -99,6 +114,74 @@ export function applyPostUpdateRules(
     }
     if (typeof heroine.位置 === 'string') {
       heroine.位置 = normalizeMapLocation(heroine.位置);
+    }
+  }
+
+  // 1b. Wu Tiantian nutrition clamp [-25, +30], same-day stage lock & overnight settlement on day advance
+  const wtt = nextStat.吴恬恬;
+  const prevWtt = prevStat?.吴恬恬;
+  const sysForDay = nextStat.系统;
+  const prevSysForDay = prevStat?.系统;
+  const prevDayVal = Number(prevSysForDay?.天数);
+  const nextDayVal = Number(sysForDay?.天数);
+  const daysElapsed =
+    Number.isFinite(prevDayVal) && Number.isFinite(nextDayVal) && nextDayVal > prevDayVal
+      ? Math.floor(nextDayVal - prevDayVal)
+      : 0;
+
+  if (wtt && typeof wtt === 'object') {
+    if (wtt.已入园 !== true) {
+      wtt.已入园 = false;
+      wtt.在场 = false;
+      const lockedVal = Number.isFinite(Number(prevWtt?.养分值))
+        ? Math.max(0, Math.min(200, Math.round(Number(prevWtt.养分值))))
+        : Number.isFinite(Number(wtt.养分值))
+          ? Math.max(0, Math.min(200, Math.round(Number(wtt.养分值))))
+          : 20;
+      wtt.养分值 = lockedVal;
+      wtt.已结算阶段 = asNutritionStage(prevWtt?.已结算阶段 ?? wtt.已结算阶段, lockedVal);
+    } else {
+      const prevNut = Number(prevWtt?.养分值);
+      const proposedNut = Number(wtt.养分值);
+      let workingNut = Number.isFinite(proposedNut)
+        ? Math.max(0, Math.min(200, Math.round(proposedNut)))
+        : Number.isFinite(prevNut)
+          ? Math.max(0, Math.min(200, Math.round(prevNut)))
+          : 20;
+      if (Number.isFinite(prevNut) && Number.isFinite(proposedNut)) {
+        workingNut = clampNutritionChange(prevNut, proposedNut);
+      }
+
+      // Preserve settled stage during the same day; only update settled stage when day advances.
+      const prevJoined = prevWtt?.已入园 === true;
+      const baseSettledStage = prevJoined
+        ? asNutritionStage(prevWtt?.已结算阶段, prevNut)
+        : asNutritionStage(wtt.已结算阶段, workingNut);
+
+      const isStomachRelapseEvent =
+        typeof ctx.lastUserMessage === 'string' && ctx.lastUserMessage.includes('【胃病发作消耗】');
+
+      if (daysElapsed > 0) {
+        if (isStomachRelapseEvent) {
+          // True stomach relapse event: skip +5/day healthy recovery across the 5-day sick span
+          // so the nutrition drop immediately reflects her visibly slimmer stage.
+          wtt.养分值 = workingNut;
+          wtt.已结算阶段 = nutritionStageOf(workingNut);
+        } else {
+          const settled = settleWutiantianNutrition(workingNut, baseSettledStage, daysElapsed);
+          wtt.养分值 = settled.nutrition;
+          wtt.已结算阶段 = settled.settledStage;
+        }
+      } else {
+        wtt.养分值 = workingNut;
+        wtt.已结算阶段 = baseSettledStage;
+      }
+    }
+    if (typeof wtt.情绪 === 'string') {
+      wtt.情绪 = normalizeWutiantianEmotion(wtt.情绪);
+    }
+    if (typeof wtt.位置 === 'string') {
+      wtt.位置 = normalizeMapLocation(wtt.位置);
     }
   }
 
@@ -204,6 +287,20 @@ export function applyPostUpdateRules(
             ? heroine.$阶段
             : stageOf(Number(heroine.塑形度) || 0, heroine.爱恋确认 === true);
         heroine.位置 = pickLvqingqingLocation(stage, nextSlot, rng);
+      }
+    }
+
+    // Wu Tiantian auto-schedule (only after she has joined the park; never auto-enters 调教室 or 训练场/斗兽场)
+    if (wtt && typeof wtt === 'object' && wtt.已入园 === true) {
+      const prevWttLoc = typeof prevWtt?.位置 === 'string' ? normalizeMapLocation(prevWtt.位置) : undefined;
+      const currWttLoc = typeof wtt.位置 === 'string' ? normalizeMapLocation(wtt.位置) : '医疗室';
+      const aiMovedWtt = prevWttLoc !== undefined && prevWttLoc !== currWttLoc;
+      const activelyWithPlayer = !dayAdvanced && wtt.在场 === true && currWttLoc === playerLoc;
+      const accompanyingInCity = !dayAdvanced && isCityLocation(currWttLoc) && currWttLoc === playerLoc;
+      const inTrainingRoom = !dayAdvanced && currWttLoc === '调教室';
+
+      if (!aiMovedWtt && !activelyWithPlayer && !accompanyingInCity && !inTrainingRoom) {
+        wtt.位置 = pickWutiantianLocation(nextSlot, rng);
       }
     }
 

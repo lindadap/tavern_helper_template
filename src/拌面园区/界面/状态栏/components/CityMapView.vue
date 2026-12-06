@@ -12,10 +12,16 @@ import {
 import { resolveImpressionColorHex } from '../../../heteromorph-pool';
 import type { ArchivedRosterMember, RosterArchiveMap } from '../roster-archive';
 import type { CompanionOption } from '../map-travel';
+import type { HeroineMapEntry } from '../map-data';
+import { CITY_MAP_BG_DATA_URL } from '../park-map-art';
+import { getHeroineChibi } from '../heroine-chibi-art';
+
+const resolvedCityBgUrl = CITY_MAP_BG_URL || CITY_MAP_BG_DATA_URL;
 
 const props = defineProps<{
   playerLocation: MapLocation;
   heroineLocation: MapLocation;
+  heroineEntries?: HeroineMapEntry[];
   roster: Record<string, RosterMember>;
   archive: RosterArchiveMap;
   busy: boolean;
@@ -47,18 +53,28 @@ const stationedByLocation = computed(() => {
   return map;
 });
 
-// Extensible companion list: add future heroines right alongside Lvqingqing here.
+// Extensible companion list: automatically lists all joined core heroines alongside park roster members.
 const companionOptions = computed<CompanionOption[]>(() => {
-  const list: CompanionOption[] = [
-    {
-      id: 'heroine:吕青青',
-      name: '吕青青',
-      kind: 'heroine',
-      roleLabel: '核心主角',
-      location: props.heroineLocation,
-      colorHex: '#6393df',
-    },
-  ];
+  const heroines: HeroineMapEntry[] =
+    props.heroineEntries && props.heroineEntries.length > 0
+      ? props.heroineEntries
+      : [
+          {
+            id: '吕青青',
+            name: '吕青青',
+            location: props.heroineLocation,
+            colorHex: '#6393df',
+            stageLabel: '核心主角',
+          },
+        ];
+  const list: CompanionOption[] = heroines.map(h => ({
+    id: `heroine:${h.id}`,
+    name: h.name,
+    kind: 'heroine',
+    roleLabel: `核心主角 · ${h.stageLabel}`,
+    location: h.location,
+    colorHex: h.colorHex,
+  }));
   for (const [name, member] of Object.entries(props.roster)) {
     list.push({
       id: `roster:${name}`,
@@ -96,6 +112,22 @@ function stationedAt(loc: CityLocation) {
 
 function isPlayerAtCity(loc: CityLocation) {
   return props.playerLocation === loc;
+}
+
+function heroinesAtCity(loc: CityLocation): HeroineMapEntry[] {
+  const list: HeroineMapEntry[] =
+    props.heroineEntries && props.heroineEntries.length > 0
+      ? props.heroineEntries
+      : [
+          {
+            id: '吕青青',
+            name: '吕青青',
+            location: props.heroineLocation,
+            colorHex: '#6393df',
+            stageLabel: '核心主角',
+          },
+        ];
+  return list.filter(h => h.location === loc && Boolean(getHeroineChibi(h.name)));
 }
 
 function openCityTarget(job: DispatchJobSpec) {
@@ -163,13 +195,18 @@ function iconPaths(icon: CityIconKey): string[] {
 
 <template>
   <div class="city-map-wrap">
+    <div class="canvas-topbar-ext">
+      <span class="canvas-chip">都市外派网络 · 8 处据点</span>
+      <span class="canvas-chip">在岗 {{ totalDispatchedCount }} 人</span>
+    </div>
+
     <div
       class="city-canvas"
-      :class="{ 'has-bg-image': Boolean(CITY_MAP_BG_URL) }"
-      :style="CITY_MAP_BG_URL ? { backgroundImage: `url(${CITY_MAP_BG_URL})` } : undefined"
+      :class="{ 'has-bg-image': Boolean(resolvedCityBgUrl) }"
+      :style="resolvedCityBgUrl ? { backgroundImage: `url(${resolvedCityBgUrl})` } : undefined"
       aria-label="城市 2D 合作大地图"
     >
-      <svg v-if="!CITY_MAP_BG_URL" class="blueprint-svg" viewBox="0 0 600 380" preserveAspectRatio="none" aria-hidden="true">
+      <svg v-if="!resolvedCityBgUrl" class="blueprint-svg" viewBox="0 0 600 380" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <pattern id="bm-grid" width="30" height="30" patternUnits="userSpaceOnUse">
             <path d="M 30 0 L 0 0 0 30" fill="none" stroke="currentColor" stroke-opacity="0.09" stroke-width="1" />
@@ -190,11 +227,6 @@ function iconPaths(icon: CityIconKey): string[] {
         <rect x="442" y="156" width="116" height="68" rx="10" fill="currentColor" fill-opacity="0.06" stroke="currentColor" stroke-opacity="0.14" />
       </svg>
 
-      <div class="canvas-topbar">
-        <span class="canvas-chip">都市外派网络 · 8 处据点</span>
-        <span class="canvas-chip">在岗 {{ totalDispatchedCount }} 人</span>
-      </div>
-
       <!-- 8 City Dispatch Location Markers (including 圣洁静谧教堂) -->
       <button
         v-for="job in DISPATCH_JOBS"
@@ -208,6 +240,16 @@ function iconPaths(icon: CityIconKey): string[] {
         :style="{ left: `${job.mapX}%`, top: `${job.mapY}%`, '--pin-accent': job.accentHex }"
         @click="openCityTarget(job)"
       >
+        <span v-if="heroinesAtCity(job.location).length > 0" class="city-chibi-stack" aria-hidden="true">
+          <img
+            v-for="h in heroinesAtCity(job.location)"
+            :key="h.id"
+            class="city-chibi-sprite"
+            :src="getHeroineChibi(h.name)"
+            :alt="h.name"
+            draggable="false"
+          />
+        </span>
         <span class="marker-label">
           <svg class="pin-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path v-for="(d, idx) in iconPaths(job.icon)" :key="idx" :d="d" />
@@ -322,7 +364,7 @@ function iconPaths(icon: CityIconKey): string[] {
           <p class="companion-hint">
             {{
               selectedCompanions.length === 0
-                ? '当前安排：独自前往（未带吕青青同行，到达后可享受独处剧情）'
+                ? '当前安排：独自前往（未带核心女主同行，到达后可享受独处剧情）'
                 : `当前同行：${companionOptions.filter(o => selectedCompanions.includes(o.id)).map(o => o.name).join('、')}`
             }}
           </p>
@@ -371,18 +413,20 @@ function iconPaths(icon: CityIconKey): string[] {
 .city-canvas {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 10.6;
-  min-height: 238px;
+  aspect-ratio: 947 / 621;
+  min-height: 224px;
   border-radius: 14px;
-  border: 1px solid var(--c-border-glass);
+  border: 1px solid rgba(165, 180, 252, 0.34);
   background:
     radial-gradient(circle at 75% 24%, color-mix(in srgb, var(--c-stage) 16%, transparent), transparent 46%),
     radial-gradient(circle at 22% 76%, color-mix(in srgb, var(--c-primary) 16%, transparent), transparent 44%),
     linear-gradient(155deg, var(--c-surface-strong), var(--c-surface));
-  background-size: cover;
+  background-size: 100% 100%;
   background-position: center;
+  background-repeat: no-repeat;
   overflow: hidden;
   color: var(--c-stage);
+  box-shadow: inset 0 0 18px rgba(6, 10, 26, 0.35);
 }
 
 .blueprint-svg {
@@ -393,15 +437,11 @@ function iconPaths(icon: CityIconKey): string[] {
   pointer-events: none;
 }
 
-.canvas-topbar {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
-  z-index: 2;
+.canvas-topbar-ext {
   display: flex;
   justify-content: space-between;
-  pointer-events: none;
+  align-items: center;
+  gap: 8px;
 }
 
 .canvas-chip {
@@ -480,22 +520,40 @@ function iconPaths(icon: CityIconKey): string[] {
   }
 }
 
+.city-chibi-stack {
+  display: inline-flex;
+  align-items: flex-end;
+  margin-bottom: -3px;
+  pointer-events: none;
+}
+
+.city-chibi-sprite {
+  height: 34px;
+  width: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 5px rgba(4, 8, 24, 0.88));
+}
+
+.city-chibi-sprite + .city-chibi-sprite {
+  margin-left: -6px;
+}
+
 .marker-label {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 7px;
+  padding: 2px 7px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--c-surface-strong) 94%, transparent);
-  border: 1px solid color-mix(in srgb, var(--pin-accent, var(--c-border-glass)) 52%, var(--c-border-glass));
-  color: var(--c-text-primary);
-  font-size: 10.5px;
+  background: rgba(10, 15, 36, 0.82);
+  border: 1px solid color-mix(in srgb, var(--pin-accent, var(--c-border-glass)) 64%, rgba(255, 255, 255, 0.2));
+  color: #f4f7ff;
+  font-size: 10px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(8, 16, 38, 0.24);
-  backdrop-filter: blur(6px);
-  transition: transform 0.16s ease, border-color 0.16s ease;
+  box-shadow: 0 3px 10px rgba(4, 9, 24, 0.55);
+  backdrop-filter: blur(5px);
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 
 .map-marker:hover .marker-label {
@@ -900,6 +958,10 @@ function iconPaths(icon: CityIconKey): string[] {
 @media (max-width: 390px) {
   .city-canvas {
     min-height: 224px;
+  }
+
+  .city-chibi-sprite {
+    height: 28px;
   }
 
   .marker-label {

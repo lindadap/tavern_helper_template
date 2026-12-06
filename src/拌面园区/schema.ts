@@ -12,6 +12,20 @@ export { CITY_LOCATIONS, DISPATCH_FIT_TIERS, isCityLocation, normalizeCityLocati
 export type { CityLocation, DispatchFitTier };
 
 export const EMOTIONS = ['平静', '开心', '发情', '生气', '暴怒', '委屈', '无语', '害羞'] as const;
+export const WUTIANTIAN_EMOTIONS = ['平静', '开心', '发情', '生气', '吃醋', '委屈', '害羞'] as const;
+export type WutiantianEmotion = (typeof WUTIANTIAN_EMOTIONS)[number];
+export const ALL_EMOTIONS = ['平静', '开心', '发情', '生气', '暴怒', '吃醋', '委屈', '无语', '害羞'] as const;
+export type AnyEmotion = (typeof ALL_EMOTIONS)[number];
+
+export function normalizeWutiantianEmotion(raw: unknown): WutiantianEmotion {
+  const val = String(raw ?? '').trim();
+  if ((WUTIANTIAN_EMOTIONS as readonly string[]).includes(val)) {
+    return val as WutiantianEmotion;
+  }
+  if (val === '暴怒') return '生气';
+  if (val === '无语') return '委屈';
+  return '委屈';
+}
 
 export const TIME_SLOTS = ['上午', '中午', '黄昏', '夜晚'] as const;
 export type TimeSlot = (typeof TIME_SLOTS)[number];
@@ -34,8 +48,82 @@ export type MapLocation = CompanyLocation | CityLocation;
 
 export const DEFAULT_LOCATION: CompanyLocation = '训练场/斗兽场';
 export const LVQINGQING_COMBAT_POWER = 75;
+export const WUTIANTIAN_COMBAT_POWER = 65;
 export const ROSTER_SOFT_CAP = 8;
 export const BATTLE_IDLE_SHUTOFF_TURNS = 3;
+
+export const NUTRITION_STAGES = ['初始', '纤细', '匀称', '丰满', '超重'] as const;
+export type NutritionStage = (typeof NUTRITION_STAGES)[number];
+
+export function nutritionStageOf(value: number): NutritionStage {
+  if (value < 40) return '初始';
+  if (value < 90) return '纤细';
+  if (value < 140) return '匀称';
+  if (value < 190) return '丰满';
+  return '超重';
+}
+
+export function nextDayNutritionPreview(
+  nutrition: number,
+  settledStage: NutritionStage,
+): { label: string; delta: number | null; resetsTo?: number } {
+  if (settledStage === '超重') {
+    return { label: '次日回落 150', delta: null, resetsTo: 150 };
+  }
+  if (settledStage === '丰满') {
+    if (nutrition >= 190) {
+      return { label: '次日晋级超重', delta: 0 };
+    }
+    return { label: '次日结算 -5', delta: -5 };
+  }
+  if (settledStage === '匀称') {
+    return { label: '次日结算 0（平衡）', delta: 0 };
+  }
+  return { label: '次日结算 +5', delta: 5 };
+}
+
+/**
+ * Settles Wu Tiantian's nutrition across `daysElapsed` day transitions:
+ * - 初始 / 纤细: daily net +5 (absorption +10, stomach drain -5)
+ * - 匀称: daily net 0 (absorption +10, stomach drain -10)
+ * - 丰满: daily net -5 (absorption +5, stomach drain -10); if already fed to >= 190 on that day, promotes directly into 超重
+ * - 超重: unconditionally falls back to 150 (丰满) on the next day change
+ */
+export function settleWutiantianNutrition(
+  currentNutrition: number,
+  currentSettledStage: NutritionStage,
+  daysElapsed: number,
+): { nutrition: number; settledStage: NutritionStage } {
+  let val = Math.max(0, Math.min(200, Math.round(Number.isFinite(currentNutrition) ? currentNutrition : 20)));
+  let stage: NutritionStage = (NUTRITION_STAGES as readonly string[]).includes(currentSettledStage)
+    ? currentSettledStage
+    : nutritionStageOf(val);
+  const steps = Math.max(0, Math.floor(Number.isFinite(daysElapsed) ? daysElapsed : 0));
+
+  for (let i = 0; i < steps; i++) {
+    if (stage === '超重') {
+      val = 150;
+      stage = '丰满';
+    } else if (stage === '初始' || stage === '纤细') {
+      val = Math.max(0, Math.min(200, val + 5));
+      stage = nutritionStageOf(val);
+    } else if (stage === '匀称') {
+      val = Math.max(0, Math.min(200, val));
+      stage = nutritionStageOf(val);
+    } else {
+      // 丰满
+      if (val >= 190) {
+        val = Math.max(190, Math.min(200, val));
+        stage = '超重';
+      } else {
+        val = Math.max(0, Math.min(200, val - 5));
+        stage = nutritionStageOf(val);
+      }
+    }
+  }
+
+  return { nutrition: val, settledStage: stage };
+}
 
 export type ScheduleBucket = '上午' | '中午' | '黄昏';
 
@@ -112,6 +200,40 @@ export const LVQINGQING_LOCATION_WEIGHTS = {
     },
   },
 } as const satisfies Record<'early' | 'late', Record<ScheduleBucket, Record<CompanyLocation, number>>>;
+
+// Wu Tiantian is gentle, food-loving, and clings to {{user}}; she never auto-wanders into 训练场/斗兽场 or 调教室.
+export const WUTIANTIAN_LOCATION_WEIGHTS = {
+  上午: {
+    异种娘宿舍: 25,
+    餐厅: 20,
+    老板卧室: 20,
+    办公区: 15,
+    老板办公室: 10,
+    医疗室: 10,
+    '训练场/斗兽场': 0,
+    调教室: 0,
+  },
+  中午: {
+    餐厅: 40,
+    老板办公室: 15,
+    办公区: 15,
+    异种娘宿舍: 15,
+    老板卧室: 10,
+    医疗室: 5,
+    '训练场/斗兽场': 0,
+    调教室: 0,
+  },
+  黄昏: {
+    老板卧室: 25,
+    餐厅: 25,
+    异种娘宿舍: 20,
+    老板办公室: 15,
+    办公区: 10,
+    医疗室: 5,
+    '训练场/斗兽场': 0,
+    调教室: 0,
+  },
+} as const satisfies Record<ScheduleBucket, Record<CompanyLocation, number>>;
 
 // Common park heteromorph NPCs NEVER auto-enter 老板办公室, 老板卧室, or 调教室.
 export const NPC_LOCATION_WEIGHTS = {
@@ -214,6 +336,14 @@ export function pickLvqingqingLocation(
   return pickFromWeights(LVQINGQING_LOCATION_WEIGHTS[phase][bucket], rng, DEFAULT_LOCATION);
 }
 
+export function pickWutiantianLocation(
+  slot: TimeSlot = '上午',
+  rng: () => number = Math.random,
+): CompanyLocation {
+  const bucket = toScheduleBucket(slot);
+  return pickFromWeights(WUTIANTIAN_LOCATION_WEIGHTS[bucket], rng, '异种娘宿舍');
+}
+
 export function pickNpcLocation(
   slot: TimeSlot = '上午',
   rng: () => number = Math.random,
@@ -235,6 +365,7 @@ export function trustStageOf(value: number) {
 }
 
 const mapLocationField = z.string().transform(normalizeMapLocation).prefault(DEFAULT_LOCATION);
+const wutiantianLocationField = z.string().transform(normalizeMapLocation).prefault('医疗室');
 const rosterLocationField = z.string().transform(normalizeMapLocation).prefault('调教室');
 const optionalFitTierField = z
   .enum(['', ...DISPATCH_FIT_TIERS])
@@ -321,6 +452,19 @@ export const Schema = z.object({
     _战力: z.coerce.number().transform(v => Math.max(10, Math.min(100, Math.round(v)))).prefault(LVQINGQING_COMBAT_POWER),
     心声: z.string().trim().refine(s => !/\s/u.test(s) && Array.from(s).length >= 10 && Array.from(s).length <= 30, '心声必须为10至30个字符，不能包含空白').prefault('青青再也不想被丢出去了,能留在这里吗?'),
   }).prefault({}).transform(data => ({ ...data, $阶段: stageOf(data.塑形度, data.爱恋确认) })),
+  吴恬恬: z.object({
+    已入园: z.boolean().prefault(false),
+    养分值: z.coerce.number().transform(v => Math.max(0, Math.min(200, Math.round(v)))).prefault(20),
+    已结算阶段: z.enum(NUTRITION_STAGES).catch('初始').prefault('初始'),
+    情绪: z.string().transform(normalizeWutiantianEmotion).prefault('委屈'),
+    在场: z.boolean().prefault(false),
+    位置: wutiantianLocationField,
+    _战力: z.coerce.number().transform(v => Math.max(10, Math.min(100, Math.round(v)))).prefault(WUTIANTIAN_COMBAT_POWER),
+    心声: z.string().trim().refine(s => !/\s/u.test(s) && Array.from(s).length >= 10 && Array.from(s).length <= 30, '心声必须为10至30个字符，不能包含空白').prefault('这里暖呼呼的,王子殿下真的不会再丢下恬恬了吗?'),
+  }).prefault({}).transform(data => ({
+    ...data,
+    在场: data.已入园 ? data.在场 : false,
+  })),
   名册: z.record(z.string().trim().min(1), RosterMemberSchema).prefault(DEFAULT_INITIAL_ROSTER),
   // Ephemeral write-back channel for city-dispatched heteromorph updates; pruned after merging into chat archive.
   外勤变更: z.record(z.string().trim().min(1), OutpostDeltaSchema).optional(),

@@ -1,4 +1,4 @@
-import { Schema } from '../../schema';
+import { DEFAULT_INITIAL_ROSTER, Schema } from '../../schema';
 import {
   createInitialParkFame,
   DEFAULT_FAME_SEED,
@@ -13,8 +13,87 @@ import {
   type StoryMilestonesMap,
 } from '../../story-milestones';
 
+export const DUAL_PRESET_MARKER = '<BanmianDualPreset/>';
 export const TEST_PRESET_MARKER = '<BanmianTestPreset/>';
 export const TEST_PRESET_FLAG_KEY = 'banmian_test_preset_applied';
+export const GREETING_PRESET_KIND_KEY = 'banmian_greeting_preset_kind';
+
+export interface GreetingPresetBundle {
+  statData: Schema;
+  archive: RosterArchiveMap;
+  fame: ParkFameState;
+  milestones: StoryMilestonesMap;
+}
+
+/**
+ * Alternate Greeting #2: Dual-Heroine Opening (Day 7 rainy-night rescue of Wu Tiantian).
+ * - Wu Tiantian: joined & on-stage in 医疗室 (初始, 养分值 20, 委屈)
+ * - Lvqingqing: 暧昧期 (塑形度 110) sleeping in 老板卧室 (在场: false)
+ * - Roster: default 小倩 + 可可 + petite mesugaki bunny girl 桃桃 (好感度 40, 服从度 50)
+ */
+export function createDualHeroinePresetState(): GreetingPresetBundle {
+  const statData = Schema.parse({
+    系统: {
+      天数: 7,
+      时段: '夜晚',
+      玩家位置: '医疗室',
+      战斗中: false,
+      _战斗静止计数: 0,
+    },
+    吕青青: {
+      塑形度: 110,
+      爱恋确认: false,
+      情绪: '平静',
+      在场: false,
+      位置: '老板卧室',
+      _战力: 75,
+      心声: '主人的床上有熟悉的味道,青青先替他暖好被窝。',
+    },
+    吴恬恬: {
+      已入园: true,
+      养分值: 20,
+      已结算阶段: '初始',
+      情绪: '委屈',
+      在场: true,
+      位置: '医疗室',
+      _战力: 65,
+      心声: '这里暖呼呼的,王子殿下真的不会再丢下恬恬了吗?',
+    },
+    名册: {
+      ...DEFAULT_INITIAL_ROSTER,
+      桃桃: {
+        种族: '兔娘',
+        性格: '调皮、傲慢、嘴硬心软',
+        外貌: '侏儒垂耳兔特征，矮小身高、纤细苗条、B罩杯、雌小鬼系，白粉双马尾配一对神气微翘的小兔耳，最爱叉腰踮脚挑衅',
+        印象颜色: '浅樱粉',
+        服装风格: '软萌百褶学院风',
+        当前职业: '',
+        工作地点: '',
+        岗位适配度: '',
+        简介: '满嘴挑衅的矮个子雌小鬼兔娘，平时总爱叉腰放狠话装嚣张，真被按住揉耳朵又立刻脸红结巴嘴硬求饶。',
+        位置: '异种娘宿舍',
+        好感度: 40,
+        服从度: 50,
+        _战力: 34,
+      },
+    },
+  });
+
+  const archive: RosterArchiveMap = {};
+  const fame = settleParkFameForDay(
+    createInitialParkFame(DEFAULT_FAME_SEED),
+    statData.系统.天数,
+    archive,
+    DEFAULT_FAME_SEED,
+  ).state;
+
+  const milestones: StoryMilestonesMap = {
+    ...createPresetMilestonesForLvqingqing(statData.吕青青.塑形度, statData.系统.天数),
+    wtt_join_day7: { unlocked: true, messageId: 0, day: 7 },
+  };
+
+  return { statData, archive, fame, milestones };
+}
 
 export function createTestPresetState(): {
   statData: Schema;
@@ -38,6 +117,16 @@ export function createTestPresetState(): {
       位置: '老板卧室',
       _战力: 75,
       心声: '早上醒来就在主人怀里蹭耳朵,青青今天好开心!',
+    },
+    吴恬恬: {
+      已入园: true,
+      养分值: 160,
+      已结算阶段: '丰满',
+      情绪: '开心',
+      在场: false,
+      位置: '餐厅',
+      _战力: 65,
+      心声: '早饭的鲜鱼粥好香呀,等王子殿下下楼恬恬要讨亲亲!',
     },
     名册: {
       姜糖糖: {
@@ -247,14 +336,17 @@ export function createTestPresetState(): {
     DEFAULT_FAME_SEED,
   ).state;
 
-  const milestones = createPresetMilestonesForLvqingqing(statData.吕青青.塑形度, statData.系统.天数);
+  const milestones: StoryMilestonesMap = {
+    ...createPresetMilestonesForLvqingqing(statData.吕青青.塑形度, statData.系统.天数),
+    wtt_join_day7: { unlocked: true, messageId: 0, day: 7 },
+  };
 
   return { statData, archive, fame, milestones };
 }
 
 /**
- * Automatically syncs the multi-stage test preset when the user selects Alternate Greeting #2 at message 0,
- * and cleanly restores defaults if they swipe back to Greeting #1 before sending any user message.
+ * Automatically syncs Greeting #2 (Dual-Heroine Wu Tiantian arrival) or Greeting #3 (18-day full test preset)
+ * when the user swipes alternate greetings at message 0, and cleanly restores Greeting #1 defaults when swiping back.
  */
 export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
   if (messageId !== 0) return;
@@ -266,14 +358,30 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
 
   const msgs = getChatMessages(0);
   const msg0 = msgs?.[0]?.message ?? '';
-  const isTestGreeting = msg0.includes(TEST_PRESET_MARKER);
+  const targetKind: 'dual' | 'test' | 'default' = msg0.includes(DUAL_PRESET_MARKER)
+    ? 'dual'
+    : msg0.includes(TEST_PRESET_MARKER)
+      ? 'test'
+      : 'default';
+
   const chatVars = (getVariables({ type: 'chat' }) as Record<string, unknown> | undefined) ?? {};
   const msgVars = (getVariables({ type: 'message', message_id: 0 }) as Record<string, any> | undefined) ?? {};
-  const alreadyApplied = chatVars[TEST_PRESET_FLAG_KEY] === true;
+  const appliedKind =
+    chatVars[GREETING_PRESET_KIND_KEY] === 'dual' || chatVars[GREETING_PRESET_KIND_KEY] === 'test'
+      ? (chatVars[GREETING_PRESET_KIND_KEY] as 'dual' | 'test')
+      : chatVars[TEST_PRESET_FLAG_KEY] === true
+        ? 'test'
+        : 'default';
   const currentDay = Number(msgVars?.stat_data?.系统?.天数 ?? 1);
+  const currentWttJoined = msgVars?.stat_data?.吴恬恬?.已入园 === true;
 
-  if (isTestGreeting && (!alreadyApplied || currentDay === 1)) {
-    const { statData, archive, fame, milestones } = createTestPresetState();
+  const needsApply =
+    (targetKind === 'dual' && (appliedKind !== 'dual' || !currentWttJoined || currentDay === 1)) ||
+    (targetKind === 'test' && (appliedKind !== 'test' || !currentWttJoined || currentDay !== 18));
+
+  if (needsApply) {
+    const { statData, archive, fame, milestones } =
+      targetKind === 'dual' ? createDualHeroinePresetState() : createTestPresetState();
     await updateVariablesWith(
       vars => {
         vars.stat_data = statData;
@@ -286,12 +394,13 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
         vars[ARCHIVE_KEY] = archive;
         vars[FAME_KEY] = fame;
         vars[STORY_MILESTONES_KEY] = milestones;
+        vars[GREETING_PRESET_KIND_KEY] = targetKind;
         vars[TEST_PRESET_FLAG_KEY] = true;
         return vars;
       },
       { type: 'chat' },
     );
-  } else if (!isTestGreeting && alreadyApplied) {
+  } else if (targetKind === 'default' && appliedKind !== 'default') {
     await updateVariablesWith(
       vars => {
         vars.stat_data = Schema.parse({});
@@ -304,6 +413,7 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
         vars[ARCHIVE_KEY] = {};
         vars[FAME_KEY] = createInitialParkFame();
         vars[STORY_MILESTONES_KEY] = {};
+        vars[GREETING_PRESET_KIND_KEY] = 'default';
         vars[TEST_PRESET_FLAG_KEY] = false;
         return vars;
       },

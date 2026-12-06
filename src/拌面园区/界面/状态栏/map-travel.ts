@@ -43,6 +43,7 @@ function cloneSchema(src: Schema): Schema {
   return {
     系统: { ...src.系统 },
     吕青青: { ...src.吕青青 },
+    吴恬恬: { ...src.吴恬恬 },
     名册: rosterCopy,
   };
 }
@@ -55,6 +56,9 @@ export function listOutingCompanionsInCity(data: Schema): Array<{ id: string; na
   const list: Array<{ id: string; name: string; kind: 'heroine' | 'roster' }> = [];
   if (isCityLocation(data.吕青青.位置)) {
     list.push({ id: 'heroine:吕青青', name: '吕青青', kind: 'heroine' });
+  }
+  if (data.吴恬恬.已入园 && isCityLocation(data.吴恬恬.位置)) {
+    list.push({ id: 'heroine:吴恬恬', name: '吴恬恬', kind: 'heroine' });
   }
   for (const [name, member] of Object.entries(data.名册)) {
     if (isCityLocation(member.位置)) {
@@ -77,6 +81,9 @@ function listExistingOccupantsAt(
   const names: string[] = [];
   if (data.吕青青.位置 === destination && !travelingNames.has('吕青青')) {
     names.push('吕青青');
+  }
+  if (data.吴恬恬.已入园 && data.吴恬恬.位置 === destination && !travelingNames.has('吴恬恬')) {
+    names.push('吴恬恬');
   }
   for (const [name, member] of Object.entries(data.名册)) {
     if (member.位置 === destination && !travelingNames.has(name)) {
@@ -122,22 +129,31 @@ export function applyMapTravelState(
 
   const companionNames: string[] = [];
   let lvqingqingAccompanying = false;
+  let wutiantianAccompanying = false;
+  const wttJoined = draft.吴恬恬.已入园 === true;
 
   if (mode === 'return_to_park') {
     // Mandatory full-party return: every heroine/roster member currently outside in the city returns with the player.
     const cityParty = listOutingCompanionsInCity(data);
     for (const member of cityParty) {
       companionNames.push(member.name);
-      if (member.kind === 'heroine') {
+      if (member.id === 'heroine:吕青青') {
         lvqingqingAccompanying = true;
         draft.吕青青.位置 = to;
         draft.吕青青.在场 = true;
+      } else if (member.id === 'heroine:吴恬恬' && wttJoined) {
+        wutiantianAccompanying = true;
+        draft.吴恬恬.位置 = to;
+        draft.吴恬恬.在场 = true;
       } else if (draft.名册[member.name]) {
         draft.名册[member.name].位置 = to;
       }
     }
     if (!lvqingqingAccompanying) {
       draft.吕青青.在场 = draft.吕青青.位置 === to;
+    }
+    if (wttJoined && !wutiantianAccompanying) {
+      draft.吴恬恬.在场 = draft.吴恬恬.位置 === to;
     }
   } else if (mode === 'city_outbound') {
     const companionSet = new Set(selectedCompanionIds);
@@ -153,6 +169,22 @@ export function applyMapTravelState(
       if (isCityLocation(draft.吕青青.位置)) {
         draft.吕青青.位置 = '办公区';
       }
+    }
+
+    if (wttJoined) {
+      if (companionSet.has('heroine:吴恬恬')) {
+        wutiantianAccompanying = true;
+        draft.吴恬恬.在场 = true;
+        draft.吴恬恬.位置 = to;
+        companionNames.push('吴恬恬');
+      } else {
+        draft.吴恬恬.在场 = false;
+        if (isCityLocation(draft.吴恬恬.位置)) {
+          draft.吴恬恬.位置 = '办公区';
+        }
+      }
+    } else {
+      draft.吴恬恬.在场 = false;
     }
 
     for (const [name, member] of Object.entries(draft.名册)) {
@@ -175,6 +207,19 @@ export function applyMapTravelState(
     } else {
       // Lvqingqing stays in her own room; she is present only if she was already in the target room.
       draft.吕青青.在场 = draft.吕青青.位置 === to;
+    }
+
+    if (wttJoined) {
+      if (companionSet.has('heroine:吴恬恬')) {
+        wutiantianAccompanying = true;
+        draft.吴恬恬.位置 = to;
+        draft.吴恬恬.在场 = true;
+        companionNames.push('吴恬恬');
+      } else {
+        draft.吴恬恬.在场 = draft.吴恬恬.位置 === to;
+      }
+    } else {
+      draft.吴恬恬.在场 = false;
     }
 
     for (const [name, member] of Object.entries(draft.名册)) {
@@ -258,12 +303,25 @@ export function buildMapTravelPrompt(
           ? `- 目的地房间「${plan.to}」原本在场人员：${plan.existingAtDestNames.join('、')}`
           : `- 目的地房间「${plan.to}」目前暂无其他人在场，环境私密安静。`;
 
-  const lvqingqingPresentNow = plan.nextData.吕青青.在场;
-  const presenceRule = lvqingqingPresentNow
-    ? plan.lvqingqingAccompanying
-      ? '核心主角吕青青正与{{user}}同行到达此地，请自然描写她的随行表现与互动反应。'
-      : `核心主角吕青青原本就在「${plan.to}」，请自然衔接她与{{user}}的碰面互动。`
-    : '本次核心主角未随行（在场标记已设为 false），严禁让未随行的主角凭空瞬移出场或无故变动其数值。';
+  const presentHeroines: string[] = [];
+  if (plan.nextData.吕青青.在场) {
+    presentHeroines.push(
+      plan.lvqingqingAccompanying
+        ? '核心主角吕青青正与{{user}}同行到达此地'
+        : `核心主角吕青青原本就在「${plan.to}」`,
+    );
+  }
+  if (plan.nextData.吴恬恬.已入园 && plan.nextData.吴恬恬.在场) {
+    presentHeroines.push(
+      plan.companionNames.includes('吴恬恬')
+        ? '核心主角吴恬恬正与{{user}}同行到达此地'
+        : `核心主角吴恬恬原本就在「${plan.to}」`,
+    );
+  }
+  const presenceRule =
+    presentHeroines.length > 0
+      ? `${presentHeroines.join('；')}，请自然衔接她们的在场表现与互动反应。未随行且不在该地点的其他核心主角严禁凭空瞬移出场或无故变动其数值。`
+      : '本次无核心主角随行或同处此地（在场标记已设为 false），严禁让未随行的主角凭空瞬移出场或无故变动其数值。';
 
   const modeDirective =
     plan.mode === 'park_private_move'

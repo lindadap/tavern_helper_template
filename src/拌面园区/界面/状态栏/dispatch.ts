@@ -46,6 +46,7 @@ function cloneSchema(src: Schema): Schema {
   return {
     系统: { ...src.系统 },
     吕青青: { ...src.吕青青 },
+    吴恬恬: { ...src.吴恬恬 },
     名册: rosterCopy,
   };
 }

@@ -1,4 +1,5 @@
 import type { CompanyLocation, MapLocation } from '../../schema';
+import { PARK_ROOM_ART } from './park-map-art';
 
 export type RoomIconKey = 'office' | 'bedroom' | 'dorm' | 'desk' | 'dining' | 'medical' | 'arena' | 'training';
 
@@ -27,6 +28,14 @@ export interface MapOccupant {
   color?: string;
 }
 
+export interface HeroineMapEntry {
+  id: '吕青青' | '吴恬恬';
+  name: string;
+  location: MapLocation;
+  colorHex: string;
+  stageLabel: string;
+}
+
 export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
   {
     code: '3F',
@@ -39,6 +48,7 @@ export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
         shortTitle: '老板办公室',
         description: '顶层专属办公与机密处理空间，安静私密。',
         icon: 'office',
+        imageUrl: PARK_ROOM_ART['老板办公室'],
       },
     ],
   },
@@ -53,6 +63,7 @@ export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
         shortTitle: '老板卧室',
         description: '宽敞私人居所，配柔软大床与独立浴室。',
         icon: 'bedroom',
+        imageUrl: PARK_ROOM_ART['老板卧室'],
       },
       {
         id: '异种娘宿舍',
@@ -60,6 +71,7 @@ export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
         shortTitle: '异种娘宿舍',
         description: '为已收服的异种娘准备的温馨独立小房间。',
         icon: 'dorm',
+        imageUrl: PARK_ROOM_ART['异种娘宿舍'],
       },
     ],
   },
@@ -74,6 +86,7 @@ export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
         shortTitle: '办公区',
         description: '日常档案翻阅与公共接待区，常有异种娘晒太阳凑热闹。',
         icon: 'desk',
+        imageUrl: PARK_ROOM_ART['办公区'],
       },
       {
         id: '餐厅',
@@ -81,6 +94,7 @@ export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
         shortTitle: '餐厅',
         description: '明亮用餐区，饭点时常飘着现代美食的香气。',
         icon: 'dining',
+        imageUrl: PARK_ROOM_ART['餐厅'],
       },
       {
         id: '医疗室',
@@ -88,6 +102,7 @@ export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
         shortTitle: '医疗室',
         description: '尖端纳米修复与外科治疗室，略带消毒水味。',
         icon: 'medical',
+        imageUrl: PARK_ROOM_ART['医疗室'],
       },
     ],
   },
@@ -102,6 +117,7 @@ export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
         shortTitle: '训练场 / 斗兽场',
         description: '地下防爆对练场与专属观战台，用于新人训诫与切磋。',
         icon: 'arena',
+        imageUrl: PARK_ROOM_ART['训练场/斗兽场'],
       },
       {
         id: '调教室',
@@ -109,6 +125,7 @@ export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
         shortTitle: '调教室',
         description: '地下隔音私密房间，备有各类情色调教与束缚道具，战后新异种娘先送入此处调教。',
         icon: 'training',
+        imageUrl: PARK_ROOM_ART['调教室'],
       },
     ],
   },

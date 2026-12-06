@@ -8,18 +8,26 @@ import {
   type MapLocation,
   type RosterMember,
 } from '../../../schema';
-import { COMPANY_FLOORS, COMPANY_ROOM_MAP, type MapOccupant, type RoomIconKey } from '../map-data';
+import {
+  COMPANY_FLOORS,
+  COMPANY_ROOM_MAP,
+  type HeroineMapEntry,
+  type MapOccupant,
+  type RoomIconKey,
+} from '../map-data';
 import { createOpponentPreview, type ArenaOpponentPreview } from '../arena-battle';
 import { resolveImpressionColorHex, type RolledHeteromorph } from '../../../heteromorph-pool';
 import type { RosterArchiveMap } from '../roster-archive';
 import type { DispatchAssignment } from '../dispatch';
 import DispatchDialog from './DispatchDialog.vue';
 import CityMapView from './CityMapView.vue';
+import { getHeroineChibi } from '../heroine-chibi-art';
 
 const props = defineProps<{
   day: number;
   playerLocation: MapLocation;
   heroineLocation: MapLocation;
+  heroineEntries?: HeroineMapEntry[];
   occupants: MapOccupant[];
   roster: Record<string, RosterMember>;
   archive: RosterArchiveMap;
@@ -72,11 +80,27 @@ const isArenaSelected = computed(() => selectedId.value === '训练场/斗兽场
 const isOfficeSelected = computed(() => selectedId.value === '老板办公室');
 const dispatchedCount = computed(() => Object.keys(props.archive).length);
 
+const resolvedHeroines = computed<HeroineMapEntry[]>(() =>
+  props.heroineEntries && props.heroineEntries.length > 0
+    ? props.heroineEntries
+    : [
+        {
+          id: '吕青青',
+          name: '吕青青',
+          location: props.heroineLocation,
+          colorHex: '#6393df',
+          stageLabel: '核心主角',
+        },
+      ],
+);
+
 // All characters currently outside the park with the player (forced to return together on return-to-park).
 const cityOutingParty = computed(() => {
   const list: Array<{ id: string; name: string; colorHex: string }> = [];
-  if (isCityLocation(props.heroineLocation)) {
-    list.push({ id: 'heroine:吕青青', name: '吕青青', colorHex: '#6393df' });
+  for (const h of resolvedHeroines.value) {
+    if (isCityLocation(h.location)) {
+      list.push({ id: `heroine:${h.id}`, name: h.name, colorHex: h.colorHex });
+    }
   }
   for (const [name, member] of Object.entries(props.roster)) {
     if (isCityLocation(member.位置)) {
@@ -95,16 +119,14 @@ const parkBringOptions = computed(() => {
     location: MapLocation;
     colorHex: string;
     alreadyAtTarget: boolean;
-  }> = [
-    {
-      id: 'heroine:吕青青',
-      name: '吕青青',
-      kind: 'heroine',
-      location: props.heroineLocation,
-      colorHex: '#6393df',
-      alreadyAtTarget: props.heroineLocation === selectedId.value,
-    },
-  ];
+  }> = resolvedHeroines.value.map(h => ({
+    id: `heroine:${h.id}`,
+    name: h.name,
+    kind: 'heroine',
+    location: h.location,
+    colorHex: h.colorHex,
+    alreadyAtTarget: h.location === selectedId.value,
+  }));
   for (const [name, member] of Object.entries(props.roster)) {
     list.push({
       id: `roster:${name}`,
@@ -128,7 +150,10 @@ const parkMoveDialog = ref<HTMLDialogElement>();
 
 const fighterInput = ref('');
 const opponentPreview = ref<ArenaOpponentPreview>(createOpponentPreview());
-const fighterCandidates = computed(() => ['吕青青', ...Object.keys(props.roster)]);
+const fighterCandidates = computed(() => [
+  ...resolvedHeroines.value.map(h => h.name),
+  ...Object.keys(props.roster),
+]);
 
 const parkSelectedCompanions = ref<string[]>([]);
 const parkMoveActionInput = ref('');
@@ -208,6 +233,14 @@ function occupantsIn(roomId: CompanyLocation) {
   return occupantsByRoom.value[roomId] ?? [];
 }
 
+function chibiOccupantsIn(roomId: CompanyLocation) {
+  return occupantsIn(roomId).filter(occ => occ.kind === 'heroine' && Boolean(getHeroineChibi(occ.name)));
+}
+
+function pillOccupantsIn(roomId: CompanyLocation) {
+  return occupantsIn(roomId).filter(occ => !(occ.kind === 'heroine' && Boolean(getHeroineChibi(occ.name))));
+}
+
 function hasPlayer(roomId: CompanyLocation) {
   return props.playerLocation === roomId;
 }
@@ -223,7 +256,7 @@ function occClass(occ: MapOccupant) {
 }
 
 function occStyle(occ: MapOccupant) {
-  if (occ.kind === 'npc' && occ.color) {
+  if (occ.kind !== 'player' && occ.color) {
     return { '--occ-color': occ.color };
   }
   return undefined;
@@ -315,6 +348,10 @@ function iconPaths(icon: RoomIconKey): string[] {
                 'is-player': hasPlayer(room.id),
                 'is-together': hasPlayer(room.id) && hasNpc(room.id),
                 'has-image': Boolean(room.imageUrl),
+                'has-chibi-1': chibiOccupantsIn(room.id).length === 1,
+                'has-chibi-2': chibiOccupantsIn(room.id).length >= 2,
+                'is-arena-room': room.id === '训练场/斗兽场',
+                'is-training-room': room.id === '调教室',
               }"
               :style="room.imageUrl ? { backgroundImage: `url(${room.imageUrl})` } : undefined"
               @click="selectRoom(room.id)"
@@ -329,7 +366,7 @@ function iconPaths(icon: RoomIconKey): string[] {
 
               <div class="tile-occupants">
                 <span
-                  v-for="occ in occupantsIn(room.id)"
+                  v-for="occ in pillOccupantsIn(room.id)"
                   :key="occ.id"
                   class="occ-pill"
                   :class="occClass(occ)"
@@ -337,6 +374,27 @@ function iconPaths(icon: RoomIconKey): string[] {
                 >
                   <i class="pill-dot" aria-hidden="true"></i>
                   {{ occ.name }}
+                </span>
+              </div>
+
+              <div
+                v-if="chibiOccupantsIn(room.id).length > 0"
+                class="tile-chibi-stage"
+                :aria-label="chibiOccupantsIn(room.id).map(c => c.name).join('、') + '在此'"
+              >
+                <span
+                  v-for="chibi in chibiOccupantsIn(room.id)"
+                  :key="chibi.id"
+                  class="chibi-token"
+                  :class="chibi.name === '吴恬恬' ? 'is-wtt' : 'is-lqq'"
+                  :title="chibi.name"
+                >
+                  <img
+                    class="chibi-sprite"
+                    :src="getHeroineChibi(chibi.name)"
+                    :alt="chibi.name"
+                    draggable="false"
+                  />
                 </span>
               </div>
             </button>
@@ -362,10 +420,17 @@ function iconPaths(icon: RoomIconKey): string[] {
                 v-for="occ in selectedOccupants"
                 :key="occ.id"
                 class="occ-pill"
-                :class="occClass(occ)"
+                :class="[occClass(occ), { 'has-chibi-mini': occ.kind === 'heroine' && Boolean(getHeroineChibi(occ.name)) }]"
                 :style="occStyle(occ)"
               >
-                <i class="pill-dot" aria-hidden="true"></i>
+                <img
+                  v-if="occ.kind === 'heroine' && getHeroineChibi(occ.name)"
+                  class="pill-chibi-mini"
+                  :src="getHeroineChibi(occ.name)"
+                  :alt="occ.name"
+                  draggable="false"
+                />
+                <i v-else class="pill-dot" aria-hidden="true"></i>
                 {{ occ.name }}
               </span>
             </template>
@@ -437,6 +502,7 @@ function iconPaths(icon: RoomIconKey): string[] {
       v-else
       :player-location="playerLocation"
       :heroine-location="heroineLocation"
+      :heroine-entries="resolvedHeroines"
       :roster="roster"
       :archive="archive"
       :busy="busy"
@@ -804,16 +870,134 @@ function iconPaths(icon: RoomIconKey): string[] {
   outline-offset: 1px;
 }
 
+.room-tile.has-image {
+  min-height: 70px;
+  border-color: rgba(165, 180, 252, 0.3);
+}
+
+.room-tile.has-chibi-1,
+.room-tile.has-chibi-2 {
+  min-height: 78px;
+}
+
+.room-tile.has-chibi-1 .tile-occupants {
+  padding-right: 40px;
+}
+
+.room-tile.has-chibi-2 .tile-occupants {
+  padding-right: 70px;
+}
+
+.cols-3 .room-tile.has-chibi-1 .tile-occupants {
+  padding-right: 32px;
+}
+
+.cols-3 .room-tile.has-chibi-2 .tile-occupants {
+  padding-right: 52px;
+}
+
+.tile-chibi-stage {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.chibi-token {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  transition: transform 0.2s ease;
+}
+
+.chibi-token + .chibi-token {
+  margin-left: -6px;
+}
+
+.chibi-sprite {
+  display: block;
+  height: 50px;
+  width: auto;
+  object-fit: contain;
+  user-select: none;
+  animation: chibi-map-bob 3.2s ease-in-out infinite;
+}
+
+.chibi-token.is-lqq .chibi-sprite {
+  filter:
+    drop-shadow(0 3px 6px rgba(4, 8, 24, 0.85))
+    drop-shadow(0 0 6px rgba(129, 140, 248, 0.45));
+}
+
+.chibi-token.is-wtt .chibi-sprite {
+  animation-duration: 3.7s;
+  animation-delay: -1.1s;
+  filter:
+    drop-shadow(0 3px 6px rgba(18, 6, 26, 0.85))
+    drop-shadow(0 0 7px rgba(249, 168, 212, 0.55));
+}
+
+.cols-3 .chibi-sprite {
+  height: 42px;
+}
+
+.cols-3 .chibi-token + .chibi-token {
+  margin-left: -8px;
+}
+
+.room-tile:hover .chibi-token {
+  transform: translateY(-2px) scale(1.06);
+}
+
+.occ-pill.has-chibi-mini {
+  padding: 1px 7px 1px 3px;
+  gap: 4px;
+}
+
+.pill-chibi-mini {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+  object-position: top center;
+  border-radius: 50%;
+  background: rgba(12, 18, 46, 0.72);
+  flex-shrink: 0;
+}
+
+@keyframes chibi-map-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
+.room-tile.is-arena-room {
+  border-color: rgba(94, 234, 212, 0.45);
+  box-shadow: inset 0 0 12px rgba(45, 212, 191, 0.14);
+}
+
+.room-tile.is-training-room {
+  border-color: rgba(167, 139, 250, 0.46);
+  box-shadow: inset 0 0 12px rgba(139, 92, 246, 0.16);
+}
+
 .tile-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(12, 18, 36, 0.35), rgba(12, 18, 36, 0.72));
+  background: linear-gradient(
+    180deg,
+    rgba(6, 10, 26, 0.28) 0%,
+    rgba(6, 10, 26, 0.02) 48%,
+    rgba(6, 10, 26, 0.3) 100%
+  );
   pointer-events: none;
 }
 
 .room-tile.has-image .room-name,
 .room-tile.has-image .room-icon {
-  color: #f8fbff;
+  color: #ffffff;
+  text-shadow: 0 1px 5px rgba(3, 7, 22, 0.96);
 }
 
 .tile-top,
@@ -902,11 +1086,12 @@ function iconPaths(icon: RoomIconKey): string[] {
 }
 
 .detail-banner {
-  height: 88px;
-  border-radius: 9px;
+  height: 94px;
+  border-radius: 10px;
   background-size: cover;
   background-position: center;
-  border: 1px solid var(--c-border-glass);
+  border: 1px solid rgba(165, 180, 252, 0.34);
+  box-shadow: inset 0 0 18px rgba(8, 12, 30, 0.35);
 }
 
 .detail-head {

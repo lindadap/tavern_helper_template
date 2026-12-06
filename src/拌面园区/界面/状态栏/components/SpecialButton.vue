@@ -17,6 +17,11 @@ const dialog = ref<HTMLDialogElement>();
 
 const milestones = computed(() => props.pendingMilestones ?? []);
 const hasPendingMilestone = computed(() => milestones.value.length > 0);
+const buttonLabel = computed(() => {
+  if (!hasPendingMilestone.value) return '时间推进';
+  if (milestones.value.length > 1) return `${milestones.value.length} 个专属剧情待开启`;
+  return milestones.value[0]?.triggerKind === 'day_join' ? '新成员剧情待开启' : '专属剧情待开启';
+});
 
 function open() {
   if (props.busy) return;
@@ -56,7 +61,7 @@ function confirmMilestone(milestoneId: string) {
       >
         <path d="M10 1.8l2.15 5.45 5.65 2.15-5.65 2.15L10 17l-2.15-5.45L2.2 9.4l5.65-2.15L10 1.8z" />
       </svg>
-      <span class="btn-text">{{ hasPendingMilestone ? '专属剧情待开启' : '时间推进' }}</span>
+      <span class="btn-text">{{ buttonLabel }}</span>
       <span v-if="hasPendingMilestone" class="pulse-dot" aria-hidden="true"></span>
     </button>
   </footer>
@@ -67,24 +72,31 @@ function confirmMilestone(milestoneId: string) {
         <svg class="head-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
           <path d="M10 1.8l2.15 5.45 5.65 2.15-5.65 2.15L10 17l-2.15-5.45L2.2 9.4l5.65-2.15L10 1.8z" />
         </svg>
-        <h3 id="advance-title">阶段专属剧情</h3>
+        <h3 id="advance-title">专属剧情</h3>
       </div>
 
       <div class="milestone-list">
-        <article v-for="item in milestones" :key="item.id" class="milestone-card">
+        <article
+          v-for="(item, idx) in milestones"
+          :key="item.id"
+          class="milestone-card"
+          :class="{ 'is-wtt-card': item.heroineId === '吴恬恬' }"
+        >
           <div class="milestone-meta">
-            <span class="heroine-tag">{{ item.heroineName }}</span>
-            <span class="stage-tag">{{ item.fromStage }} → {{ item.toStage }}</span>
+            <span class="heroine-tag" :class="{ 'is-wtt': item.heroineId === '吴恬恬' }">{{ item.heroineName }}</span>
+            <span class="stage-tag">{{ item.stageBadgeLabel ?? `${item.fromStage} → ${item.toStage}` }}</span>
+            <span v-if="milestones.length > 1 && idx === 0" class="order-tag">建议优先</span>
           </div>
           <h4 class="milestone-title">{{ item.title }}</h4>
           <p class="milestone-teaser">{{ item.teaser }}</p>
           <button
             type="button"
             class="btn-milestone-go"
+            :class="{ 'is-wtt-go': item.heroineId === '吴恬恬' }"
             :disabled="busy"
             @click="confirmMilestone(item.id)"
           >
-            开启专属剧情
+            {{ item.triggerKind === 'day_join' ? '开启入园剧情' : '开启专属剧情' }}
           </button>
         </article>
       </div>
@@ -223,6 +235,10 @@ p { margin: 0 0 18px; line-height: 1.75; font-size: 13.5px; color: rgba(230, 236
   border: 1px solid rgba(251, 191, 36, 0.34);
   background: linear-gradient(155deg, rgba(251, 191, 36, 0.1), rgba(124, 108, 246, 0.12));
 }
+.milestone-card.is-wtt-card {
+  border-color: rgba(249, 168, 212, 0.44);
+  background: linear-gradient(155deg, rgba(236, 72, 153, 0.14), rgba(43, 20, 48, 0.56));
+}
 .milestone-meta {
   display: flex;
   flex-wrap: wrap;
@@ -239,6 +255,11 @@ p { margin: 0 0 18px; line-height: 1.75; font-size: 13.5px; color: rgba(230, 236
   font-size: 11px;
   font-weight: 600;
 }
+.heroine-tag.is-wtt {
+  background: rgba(236, 72, 153, 0.24);
+  border-color: rgba(249, 168, 212, 0.52);
+  color: #fce7f3;
+}
 .stage-tag {
   padding: 2px 8px;
   border-radius: 999px;
@@ -246,6 +267,15 @@ p { margin: 0 0 18px; line-height: 1.75; font-size: 13.5px; color: rgba(230, 236
   border: 1px solid rgba(251, 191, 36, 0.42);
   color: #fde68a;
   font-size: 11px;
+  font-weight: 600;
+}
+.order-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  color: #bae6fd;
+  font-size: 10.5px;
   font-weight: 600;
 }
 .milestone-title {
@@ -272,6 +302,11 @@ p { margin: 0 0 18px; line-height: 1.75; font-size: 13.5px; color: rgba(230, 236
   font-weight: 700;
   letter-spacing: 0.6px;
   box-shadow: 0 6px 18px rgba(245, 158, 11, 0.28);
+}
+.btn-milestone-go.is-wtt-go {
+  border-color: rgba(251, 207, 232, 0.6);
+  background: linear-gradient(100deg, #db2777, #ec4899 55%, #8b5cf6);
+  box-shadow: 0 6px 18px rgba(236, 72, 153, 0.3);
 }
 
 .milestone-footer {
