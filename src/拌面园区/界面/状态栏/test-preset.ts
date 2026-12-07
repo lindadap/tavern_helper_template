@@ -1,5 +1,6 @@
 import { DEFAULT_INITIAL_ROSTER, Schema } from '../../schema';
 import {
+  applyParkFameBonus,
   createInitialParkFame,
   DEFAULT_FAME_SEED,
   FAME_KEY,
@@ -110,23 +111,23 @@ export function createTestPresetState(): {
       _战斗静止计数: 0,
     },
     吕青青: {
-      塑形度: 215,
-      爱恋确认: false,
+      塑形度: 300,
+      爱恋确认: true,
       情绪: '开心',
       在场: true,
       位置: '老板卧室',
       _战力: 75,
-      心声: '早上醒来就在主人怀里蹭耳朵,青青今天好开心!',
+      心声: '早上醒来就在老公怀里蹭耳朵,当老公的老婆好幸福!',
     },
     吴恬恬: {
       已入园: true,
       养分值: 160,
       已结算阶段: '丰满',
       情绪: '开心',
-      在场: false,
-      位置: '餐厅',
+      在场: true,
+      位置: '老板卧室',
       _战力: 65,
-      心声: '早饭的鲜鱼粥好香呀,等王子殿下下楼恬恬要讨亲亲!',
+      心声: '窝在王子殿下被窝里好暖和呀,才不让青青一个人独占呢!',
     },
     名册: {
       姜糖糖: {
@@ -329,10 +330,25 @@ export function createTestPresetState(): {
     },
   });
 
-  const fame = settleParkFameForDay(
+  const settledFame = settleParkFameForDay(
     createInitialParkFame(DEFAULT_FAME_SEED),
     statData.系统.天数,
     archive,
+    DEFAULT_FAME_SEED,
+  ).state;
+
+  // Completion save puts 拌面园区 directly inside the city's Top 500 enterprises (rank #468 / 3000, 行业传奇名园).
+  const fame = applyParkFameBonus(
+    settledFame,
+    {
+      id: 'preset:top500_completion',
+      source: 'milestone',
+      title: '全城 500 强育成名企',
+      reason: '双核心女主完美育成与全城八大合作据点口碑爆棚，拌面园区正式跻身全城五百强标杆名企',
+      day: statData.系统.天数,
+      floorId: 0,
+      gain: 2353,
+    },
     DEFAULT_FAME_SEED,
   ).state;
 
