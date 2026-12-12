@@ -84,7 +84,7 @@ export const COMPANY_FLOORS: readonly FloorBandSpec[] = [
         id: '办公区',
         floor: '1F',
         shortTitle: '办公区',
-        description: '日常档案翻阅与公共接待区，常有异种娘晒太阳凑热闹。',
+        description: '日常接待与乌托邦全息网购终端所在区，下单后极速物流当场秒达，常有异种娘围观拆箱。',
         icon: 'desk',
         imageUrl: PARK_ROOM_ART['办公区'],
       },

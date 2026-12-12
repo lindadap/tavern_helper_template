@@ -10,6 +10,8 @@ export type TourStepId =
   | 'time-advance'
   | 'room-arena'
   | 'battle-modal'
+  | 'room-workarea'
+  | 'shop-modal'
   | 'roster-dispatch'
   | 'city-map-tab'
   | 'city-map-canvas'
@@ -68,6 +70,22 @@ const STEPS: readonly TourStepDef[] = [
     demoActionLabel: '刷一位对手试试',
   },
   {
+    id: 'room-workarea',
+    badge: '1F 办公区',
+    selectors: ['[data-tour="room-workarea"]', '[data-tour="park-map"]'],
+    preferPlacement: 'above',
+    speech: '再看这里——一楼办公区！点进来打开「乌托邦网购」，就能用信用点买各种各样的好东西啦！',
+  },
+  {
+    id: 'shop-modal',
+    badge: '乌托邦网购',
+    selectors: ['[data-tour="shop-modal"]', '[data-tour="room-workarea"]'],
+    preferPlacement: 'above',
+    speech:
+      '这里能买各种好宝贝：战斗服、撩人情趣服装与私服（买完立出专属换装特殊 CG 插图，还会混进立绘随机换穿哦{heart}）、斗兽场机关、调教玩具、特供减肥/增肥甜点，下单当场秒送！特殊 CG 随时点右上角图库回看{heart}',
+    demoActionLabel: '换个分类瞅瞅',
+  },
+  {
     id: 'roster-dispatch',
     badge: '名册与外派',
     selectors: [
@@ -100,7 +118,7 @@ const STEPS: readonly TourStepDef[] = [
     selectors: ['[data-tour="fame-panel"]'],
     preferPlacement: 'above',
     speech:
-      '出去工作的异种娘还会提供名气，让园区的排名一路上升，请尽力成为世界上最强大的异种娘驯服公司吧{heart}！',
+      '出去工作的异种娘不仅会每天帮你赚信用点去办公区买买买，还会提供名气让园区排名一路上升，请尽力成为世界上最强大的异种娘驯服公司吧{heart}！',
   },
 ];
 
@@ -221,7 +239,11 @@ function computeLayout(shouldScroll = false) {
 
   if (shouldScroll) {
     try {
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const anchorEl = placement === 'above' && cardRef.value ? cardRef.value : target;
+      anchorEl.scrollIntoView({
+        behavior: 'smooth',
+        block: placement === 'above' ? 'start' : 'center',
+      });
     } catch {
       // Ignore scroll errors inside constrained sandbox frames.
     }
@@ -503,6 +525,7 @@ defineExpose({
   right: 10px;
   z-index: 5;
   pointer-events: auto;
+  scroll-margin-top: 12px;
   transition: top 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 

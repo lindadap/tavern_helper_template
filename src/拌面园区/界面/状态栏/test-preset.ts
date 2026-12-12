@@ -13,6 +13,12 @@ import {
   STORY_MILESTONES_KEY,
   type StoryMilestonesMap,
 } from '../../story-milestones';
+import { CG_GALLERY_KEY, type CgGalleryMap } from '../../cg-catalog';
+import {
+  createInitialShopState,
+  settleShopStateForDay,
+  SHOP_STATE_KEY,
+} from '../../shop-catalog';
 
 export const DUAL_PRESET_MARKER = '<BanmianDualPreset/>';
 export const TEST_PRESET_MARKER = '<BanmianTestPreset/>';
@@ -398,6 +404,17 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
   if (needsApply) {
     const { statData, archive, fame, milestones } =
       targetKind === 'dual' ? createDualHeroinePresetState() : createTestPresetState();
+    const presetGallery: CgGalleryMap =
+      targetKind === 'dual'
+        ? { wtt_day7_porridge: { unlocked: true, messageId: 0, day: 7, source: 'preset' } }
+        : {
+            lqq_180_bath: { unlocked: true, messageId: 0, day: 14, source: 'preset' },
+            wtt_day7_porridge: { unlocked: true, messageId: 0, day: 7, source: 'preset' },
+          };
+    const presetShop =
+      targetKind === 'test'
+        ? settleShopStateForDay(createInitialShopState(), statData.系统.天数, archive).state
+        : createInitialShopState();
     await updateVariablesWith(
       vars => {
         vars.stat_data = statData;
@@ -410,6 +427,8 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
         vars[ARCHIVE_KEY] = archive;
         vars[FAME_KEY] = fame;
         vars[STORY_MILESTONES_KEY] = milestones;
+        vars[CG_GALLERY_KEY] = presetGallery;
+        vars[SHOP_STATE_KEY] = presetShop;
         vars[GREETING_PRESET_KIND_KEY] = targetKind;
         vars[TEST_PRESET_FLAG_KEY] = true;
         return vars;
@@ -429,6 +448,8 @@ export async function syncTestPresetIfNeeded(messageId: number): Promise<void> {
         vars[ARCHIVE_KEY] = {};
         vars[FAME_KEY] = createInitialParkFame();
         vars[STORY_MILESTONES_KEY] = {};
+        vars[CG_GALLERY_KEY] = {};
+        vars[SHOP_STATE_KEY] = createInitialShopState();
         vars[GREETING_PRESET_KIND_KEY] = 'default';
         vars[TEST_PRESET_FLAG_KEY] = false;
         return vars;

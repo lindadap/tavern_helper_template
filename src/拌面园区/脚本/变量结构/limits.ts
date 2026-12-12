@@ -148,8 +148,15 @@ export function applyPostUpdateRules(
         : Number.isFinite(prevNut)
           ? Math.max(0, Math.min(200, Math.round(prevNut)))
           : 20;
+      const isPrivilegedShopNutrition =
+        typeof ctx.lastUserMessage === 'string' && ctx.lastUserMessage.includes('【特供养分特权】');
       if (Number.isFinite(prevNut) && Number.isFinite(proposedNut)) {
-        workingNut = clampNutritionChange(prevNut, proposedNut);
+        if (isPrivilegedShopNutrition) {
+          // Weekly-limited diet capsule (-50) or high-calorie dessert (+50) bypasses the normal [-25, +30] cap.
+          workingNut = Math.max(0, Math.min(200, Math.round(Math.max(prevNut - 75, Math.min(prevNut + 80, proposedNut)))));
+        } else {
+          workingNut = clampNutritionChange(prevNut, proposedNut);
+        }
       }
 
       // Preserve settled stage during the same day; only update settled stage when day advances.

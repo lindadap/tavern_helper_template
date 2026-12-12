@@ -33,6 +33,32 @@ import {
   type StoryMilestonesMap,
 } from '../../story-milestones';
 import { executeStoryMilestone, readChatStoryMilestones } from './story-scripts';
+import {
+  resolveCgGalleryItems,
+  type CgGalleryMap,
+  type ResolvedCgItem,
+} from '../../cg-catalog';
+import {
+  readChatCgGallery,
+  scanTavernFloorsForCgGallery,
+  syncGlobalCgIds,
+  writeChatCgGallery,
+} from './cg-gallery';
+import {
+  applyShopOrder,
+  resolveShopView,
+  setHeroineEquippedOutfit,
+  settleShopStateForDay,
+  type OutfitHeroineId,
+  type ParkShopState,
+  type ResolvedShopView,
+} from '../../shop-catalog';
+import {
+  buildShopOrderPrompt,
+  readShopState,
+  sendShopOrderPrompt,
+  writeShopState,
+} from './shop';
 import type { HeroineMapEntry, MapOccupant } from './map-data';
 import { readRosterArchive, writeRosterArchive, type RosterArchiveMap } from './roster-archive';
 
@@ -66,6 +92,14 @@ const latestFloorId = ref<number | undefined>(readLatestFloorId());
 const canEditMap = ref(checkIsLatestFloor());
 const archive = ref<RosterArchiveMap>(readRosterArchive(props.source));
 const milestones = ref<StoryMilestonesMap>(readChatStoryMilestones(props.source));
+const chatCgGallery = ref<CgGalleryMap>(readChatCgGallery(props.source));
+const globalCgIds = ref<Set<string>>(syncGlobalCgIds([]));
+const initialShopLoaded = readShopState(props.source);
+const rawShopState = ref<ParkShopState>(
+  initialShopLoaded.exists
+    ? initialShopLoaded.state
+    : settleShopStateForDay(undefined, data.value.系统.天数, archive.value).state,
+);
 const initialFameLoaded = readParkFame(props.source);
 const initialFameSeed =
   props.source === 'tavern'
@@ -100,11 +134,33 @@ const fame = computed<ParkFameState>(
       milestoneViewCtx.value,
     ).state,
 );
+const settledShopState = computed<ParkShopState>(
+  () =>
+    settleShopStateForDay(
+      rawShopState.value,
+      data.value.系统.天数,
+      archive.value,
+      milestoneViewCtx.value,
+    ).state,
+);
+const shopView = computed<ResolvedShopView>(() =>
+  resolveShopView(settledShopState.value, archive.value, milestoneViewCtx.value, data.value.系统.天数),
+);
 const effectiveLvqingqingStage = computed(() =>
   resolveLvqingqingStage(
     data.value.吕青青.塑形度,
     data.value.吕青青.爱恋确认,
     milestones.value,
+    milestoneViewCtx.value,
+  ),
+);
+const cgItems = computed<ResolvedCgItem[]>(() =>
+  resolveCgGalleryItems(
+    data.value,
+    effectiveLvqingqingStage.value,
+    milestones.value,
+    chatCgGallery.value,
+    globalCgIds.value,
     milestoneViewCtx.value,
   ),
 );
@@ -162,19 +218,59 @@ async function ensureFamePersistedOnLatestFloor() {
   }
 }
 
+async function syncCgGalleryState() {
+  if (props.source === 'tavern') {
+    const stored = readChatCgGallery('tavern');
+    const scanMaxFloor = canEditMap.value ? latestFloorId.value : floorId;
+    const scanned = scanTavernFloorsForCgGallery(stored, data.value.系统.天数, scanMaxFloor);
+    chatCgGallery.value = scanned.next;
+    if (canEditMap.value && scanned.changed) {
+      await writeChatCgGallery('tavern', scanned.next);
+    }
+  }
+  const unlockedNow = cgItems.value.filter(i => i.unlockedInChat).map(i => i.entry.id);
+  if (unlockedNow.length > 0) {
+    globalCgIds.value = syncGlobalCgIds(unlockedNow);
+  }
+}
+
+async function ensureShopPersistedOnLatestFloor() {
+  if (props.source !== 'tavern' || !canEditMap.value) return;
+  const loaded = readShopState('tavern');
+  const res = settleShopStateForDay(
+    loaded.exists ? loaded.state : undefined,
+    data.value.系统.天数,
+    archive.value,
+    { latestFloorId: latestFloorId.value },
+  );
+  rawShopState.value = res.state;
+  if (!loaded.exists || res.changed) {
+    await writeShopState('tavern', res.state);
+  }
+}
+
 onMounted(() => {
   if (props.source === 'tavern') {
     void ensureFamePersistedOnLatestFloor();
+    void ensureShopPersistedOnLatestFloor();
+    void syncCgGalleryState();
     floorTimer = setInterval(() => {
       latestFloorId.value = readLatestFloorId();
       canEditMap.value = checkIsLatestFloor();
       archive.value = readRosterArchive(props.source);
       milestones.value = readChatStoryMilestones(props.source);
+      void syncCgGalleryState();
       const loadedFame = readParkFame(props.source);
       if (loadedFame.exists) {
         rawFame.value = loadedFame.state;
       } else if (canEditMap.value) {
         void ensureFamePersistedOnLatestFloor();
+      }
+      const loadedShop = readShopState(props.source);
+      if (loadedShop.exists) {
+        rawShopState.value = loadedShop.state;
+      } else if (canEditMap.value) {
+        void ensureShopPersistedOnLatestFloor();
       }
     }, 2000);
   } else {
@@ -184,6 +280,12 @@ onMounted(() => {
       archive.value,
       DEFAULT_FAME_SEED,
     ).state;
+    rawShopState.value = settleShopStateForDay(
+      rawShopState.value,
+      data.value.系统.天数,
+      archive.value,
+    ).state;
+    void syncCgGalleryState();
   }
 });
 
@@ -376,6 +478,91 @@ async function handleMapTravel(payload: {
   }
 }
 
+async function handleEquipOutfit(payload: { heroine: OutfitHeroineId; outfitId: string | null }) {
+  const nextState = setHeroineEquippedOutfit(settledShopState.value, payload.heroine, payload.outfitId);
+  rawShopState.value = nextState;
+  await writeShopState(props.source, nextState);
+}
+
+async function handleShopOrder(payload: { itemIds: string[]; reasonInput: string }) {
+  if (pending.value || mapBusy.value) return;
+  canEditMap.value = checkIsLatestFloor();
+  if (!canEditMap.value) {
+    mapNotice.value = '仅最新楼层可网购下单';
+    return;
+  }
+  pending.value = true;
+  mapBusy.value = true;
+  try {
+    const orderFloorId = props.source === 'tavern' ? (latestFloorId.value ?? floorId) + 1 : 0;
+    const baseState = settledShopState.value;
+    const result = applyShopOrder(
+      baseState,
+      archive.value,
+      payload.itemIds,
+      data.value.系统.天数,
+      orderFloorId,
+      { wutiantianJoined: data.value.吴恬恬.已入园 === true },
+    );
+    if (!result.ok) {
+      mapNotice.value = result.error;
+      return;
+    }
+
+    let effectiveStat = data.value;
+    let wttNutritionApplied:
+      | { delta: number; before: number; after: number; settledStage: Schema['吴恬恬']['已结算阶段'] }
+      | undefined;
+
+    // Unconditional immediate ±50 nutrition update for weekly-limited diet capsule / high-calorie dessert
+    // (preserves settledStage so body-type transition follows next-day settlement rules).
+    if (result.wttNutritionDelta !== 0 && data.value.吴恬恬.已入园) {
+      const before = data.value.吴恬恬.养分值;
+      const after = Math.max(0, Math.min(200, Math.round(before + result.wttNutritionDelta)));
+      effectiveStat = Schema.parse({
+        ...data.value,
+        吴恬恬: {
+          ...data.value.吴恬恬,
+          养分值: after,
+        },
+      });
+      await writeLatestStatData(effectiveStat);
+      wttNutritionApplied = {
+        delta: result.wttNutritionDelta,
+        before,
+        after,
+        settledStage: effectiveStat.吴恬恬.已结算阶段,
+      };
+    }
+
+    await writeShopState(props.source, result.nextState);
+    rawShopState.value = result.nextState;
+
+    const nextView = resolveShopView(result.nextState, archive.value, {}, effectiveStat.系统.天数);
+    const prompt = buildShopOrderPrompt(
+      payload.reasonInput,
+      effectiveStat,
+      result.purchased,
+      result.totalCost,
+      nextView.credits,
+      wttNutritionApplied,
+    );
+    await sendShopOrderPrompt(props.source, prompt);
+
+    const names = result.purchased.map(it => it.name).join('、');
+    const nutHint = wttNutritionApplied
+      ? `（吴恬恬养分 ${wttNutritionApplied.before}→${wttNutritionApplied.after}）`
+      : '';
+    mapNotice.value = `已下单 ${names}（-${result.totalCost} 点 · 秒达）${nutHint}`;
+  } catch (error) {
+    console.error('[拌面园区]', error);
+    mapNotice.value = '网购下单失败，请重试';
+  } finally {
+    pending.value = false;
+    mapBusy.value = false;
+  }
+}
+
 async function startArenaBattle(payload: { fighterInput: string; opponent: RolledHeteromorph }) {
   if (pending.value || mapBusy.value) return;
   canEditMap.value = checkIsLatestFloor();
@@ -437,6 +624,7 @@ async function handleTriggerMilestone(milestoneId: string) {
       latestFloorId.value = readLatestFloorId();
       canEditMap.value = checkIsLatestFloor();
     }
+    void syncCgGalleryState();
     message.value = res.notice;
   } catch (error) {
     console.error('[拌面园区]', error);
@@ -453,6 +641,7 @@ async function handleTriggerMilestone(milestoneId: string) {
     player-name="你"
     :day="data.系统.天数"
     :time-slot="data.系统.时段"
+    :in-battle="data.系统.战斗中"
     :heroine="data.吕青青"
     :wutiantian="data.吴恬恬"
     :effective-stage="effectiveLvqingqingStage"
@@ -465,6 +654,8 @@ async function handleTriggerMilestone(milestoneId: string) {
     :roster="data.名册"
     :archive="archive"
     :fame="fame"
+    :shop-view="shopView"
+    :cg-items="cgItems"
     :floor-id="floorId"
     :map-busy="mapBusy"
     :map-notice="mapNotice"
@@ -477,6 +668,8 @@ async function handleTriggerMilestone(milestoneId: string) {
     @dispatch-out="handleDispatchOut"
     @dispatch-recall="handleDispatchRecall"
     @map-travel="handleMapTravel"
+    @shop-order="handleShopOrder"
+    @equip-outfit="handleEquipOutfit"
   />
   <p v-if="message" class="notice" role="status">{{ message }}</p>
 </template>

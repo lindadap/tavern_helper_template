@@ -19,7 +19,9 @@ import { createOpponentPreview, type ArenaOpponentPreview } from '../arena-battl
 import { resolveImpressionColorHex, type RolledHeteromorph } from '../../../heteromorph-pool';
 import type { RosterArchiveMap } from '../roster-archive';
 import type { DispatchAssignment } from '../dispatch';
+import type { OutfitHeroineId, ResolvedShopView } from '../../../shop-catalog';
 import DispatchDialog from './DispatchDialog.vue';
+import ShopDialog from './ShopDialog.vue';
 import CityMapView from './CityMapView.vue';
 import { getHeroineChibi } from '../heroine-chibi-art';
 
@@ -31,6 +33,8 @@ const props = defineProps<{
   occupants: MapOccupant[];
   roster: Record<string, RosterMember>;
   archive: RosterArchiveMap;
+  shopView: ResolvedShopView;
+  wutiantianJoined: boolean;
   busy: boolean;
   notice: string;
   canEdit: boolean;
@@ -41,6 +45,8 @@ const emit = defineEmits<{
   'dispatch-out': [payload: { assignments: DispatchAssignment[]; note: string }];
   'dispatch-recall': [payload: { names: string[]; note: string }];
   'map-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
+  'shop-order': [payload: { itemIds: string[]; reasonInput: string }];
+  'equip-outfit': [payload: { heroine: OutfitHeroineId; outfitId: string | null }];
 }>();
 
 function resolveInitialSelected(loc: string): CompanyLocation {
@@ -78,6 +84,7 @@ const playerAtSelected = computed(() => props.playerLocation === selectedId.valu
 const playerInCity = computed(() => isCityLocation(props.playerLocation));
 const isArenaSelected = computed(() => selectedId.value === '训练场/斗兽场');
 const isOfficeSelected = computed(() => selectedId.value === '老板办公室');
+const isWorkAreaSelected = computed(() => selectedId.value === '办公区');
 const dispatchedCount = computed(() => Object.keys(props.archive).length);
 
 const resolvedHeroines = computed<HeroineMapEntry[]>(() =>
@@ -146,6 +153,7 @@ const selectedRoomExistingNpcs = computed(() =>
 
 const battleDialog = ref<HTMLDialogElement>();
 const dispatchDialogRef = ref<InstanceType<typeof DispatchDialog>>();
+const shopDialogRef = ref<InstanceType<typeof ShopDialog>>();
 const parkMoveDialog = ref<HTMLDialogElement>();
 const tourInlineMode = ref<'none' | 'park-move' | 'battle'>('none');
 
@@ -171,6 +179,11 @@ function openBattleDialog() {
 function openDispatchDialog(initialMode: 'out' | 'recall' = 'out') {
   if (props.busy || !props.canEdit) return;
   dispatchDialogRef.value?.open(initialMode);
+}
+
+function openShopDialog(initialTab: 'shop' | 'warehouse' = 'shop') {
+  if (props.busy) return;
+  shopDialogRef.value?.open(initialTab);
 }
 
 function openParkMoveDialog() {
@@ -213,6 +226,7 @@ function closeTourPreviews() {
   tourInlineMode.value = 'none';
   if (parkMoveDialog.value?.open) parkMoveDialog.value.close();
   if (battleDialog.value?.open) battleDialog.value.close();
+  shopDialogRef.value?.close();
 }
 
 function openTourParkMove(preferredRoom: CompanyLocation = '调教室') {
@@ -241,8 +255,20 @@ function rerollTourOpponent() {
   rerollOpponent();
 }
 
+function openTourShop() {
+  closeTourPreviews();
+  mapView.value = 'park';
+  selectedId.value = '办公区';
+  shopDialogRef.value?.openTourPreview('专属换装');
+}
+
+function cycleTourShopCategory() {
+  shopDialogRef.value?.cycleTourCategory();
+}
+
 defineExpose({
   openDispatchDialog,
+  openShopDialog,
   getMapView: () => mapView.value,
   setMapView: (view: 'park' | 'city') => {
     mapView.value = view;
@@ -251,6 +277,8 @@ defineExpose({
   openTourParkMove,
   openTourBattle,
   rerollTourOpponent,
+  openTourShop,
+  cycleTourShopCategory,
   closeTourPreviews,
 });
 
@@ -396,7 +424,7 @@ function iconPaths(icon: RoomIconKey): string[] {
               :key="room.id"
               type="button"
               class="room-tile"
-              :data-tour="room.id === '训练场/斗兽场' ? 'room-arena' : undefined"
+              :data-tour="room.id === '训练场/斗兽场' ? 'room-arena' : room.id === '办公区' ? 'room-workarea' : undefined"
               :class="{
                 'is-selected': selectedId === room.id,
                 'is-player': hasPlayer(room.id),
@@ -494,6 +522,14 @@ function iconPaths(icon: RoomIconKey): string[] {
 
         <p class="detail-desc">{{ selectedRoom.description }}</p>
 
+        <div v-if="isWorkAreaSelected" class="shop-mini-bar">
+          <span class="shop-mini-credits">信用点：<strong>{{ shopView.credits.toLocaleString('en-US') }}</strong></span>
+          <span class="shop-mini-sep" aria-hidden="true">·</span>
+          <button type="button" class="shop-mini-link" @click="openShopDialog('warehouse')">
+            仓库已拥有 {{ shopView.ownedUniqueCount }} 件
+          </button>
+        </div>
+
         <div class="detail-footer">
           <span class="detail-notice" role="status">
             {{ notice || (!canEdit ? '历史楼层仅供查看' : '') }}
@@ -516,6 +552,26 @@ function iconPaths(icon: RoomIconKey): string[] {
                 @click="openDispatchDialog('out')"
               >
                 异种娘指派
+              </button>
+            </template>
+
+            <template v-else-if="isWorkAreaSelected">
+              <button
+                v-if="!playerAtSelected"
+                type="button"
+                class="move-btn btn-secondary"
+                :disabled="busy || !canEdit"
+                @click="openParkMoveDialog"
+              >
+                {{ playerInCity ? '返回此室' : '前往' }}
+              </button>
+              <button
+                type="button"
+                class="move-btn shop-btn"
+                :disabled="busy"
+                @click="openShopDialog('shop')"
+              >
+                乌托邦网购
               </button>
             </template>
 
@@ -575,6 +631,16 @@ function iconPaths(icon: RoomIconKey): string[] {
       :can-edit="canEdit"
       @dispatch-out="$emit('dispatch-out', $event)"
       @dispatch-recall="$emit('dispatch-recall', $event)"
+    />
+
+    <ShopDialog
+      ref="shopDialogRef"
+      :shop-view="shopView"
+      :wutiantian-joined="wutiantianJoined"
+      :busy="busy"
+      :can-edit="canEdit"
+      @place-order="$emit('shop-order', $event)"
+      @equip-outfit="$emit('equip-outfit', $event)"
     />
 
     <!-- Park room travel dialog: either mandatory full-party return from city, or private bring-along inside park -->
@@ -1247,6 +1313,44 @@ function iconPaths(icon: RoomIconKey): string[] {
   background: var(--c-surface-strong);
   border-color: var(--c-border-glass);
   color: var(--c-text-primary);
+}
+
+.move-btn.shop-btn {
+  border-color: rgba(125, 211, 252, 0.52);
+  background: linear-gradient(100deg, #0284c7, #4f46e5);
+}
+
+.shop-mini-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  background: rgba(14, 116, 144, 0.14);
+  font-size: 11.5px;
+  color: rgba(224, 242, 254, 0.88);
+}
+
+.shop-mini-credits strong {
+  color: #bae6fd;
+}
+
+.shop-mini-sep {
+  opacity: 0.5;
+}
+
+.shop-mini-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #93c5fd;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 .move-btn:hover:not(:disabled) {

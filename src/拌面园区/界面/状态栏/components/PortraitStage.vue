@@ -12,14 +12,41 @@ const props = defineProps<{
   heroineName: string;
   /** Optional portrait key override; defaults to emotion */
   portraitKey?: string;
+  /** Optional custom outfit image pool (when wearing a manually locked outfit or battle armor) */
+  overrideImages?: readonly string[];
+  /** Extra unlocked outfit images matching current emotion (blended naturally into normal emotion pool) */
+  extraImages?: readonly string[];
+  /** Unique key identifying the active outfit pool for stable rotation & reset */
+  overrideKey?: string;
+  /** Display label for the currently worn outfit (replaces emotion in caption when active) */
+  outfitLabel?: string;
+  /** True when battle armor was auto-equipped by active arena combat */
+  battleAutoTag?: boolean;
   /** Current message floor id for stable per-floor rotation */
   floorId?: number;
   /** Chat-level seed so each new playthrough gets its own shuffled order */
   chatSeed?: number;
 }>();
 
-const resolvedKey = computed(() => props.portraitKey ?? props.emotion);
-const portraitList = computed(() => normalizePortraitList(props.portraits[resolvedKey.value]));
+const hasOverride = computed(() => Array.isArray(props.overrideImages) && props.overrideImages.length > 0);
+const resolvedKey = computed(() =>
+  hasOverride.value ? (props.overrideKey || props.outfitLabel || 'outfit') : (props.portraitKey ?? props.emotion),
+);
+const portraitList = computed(() => {
+  if (hasOverride.value) return [...(props.overrideImages ?? [])];
+  const base = normalizePortraitList(props.portraits[resolvedKey.value]);
+  const extras = props.extraImages ?? [];
+  if (extras.length === 0) return base;
+  const seen = new Set(base);
+  const merged = [...base];
+  for (const url of extras) {
+    if (url && !seen.has(url)) {
+      seen.add(url);
+      merged.push(url);
+    }
+  }
+  return merged;
+});
 const poolSize = computed(() => portraitList.value.length);
 
 const baseIndex = computed(() =>
@@ -128,6 +155,7 @@ function onPortraitError() {
         <span class="placeholder-text">{{ allFailed ? '立绘加载失败' : `${heroineName} · 待添加立绘` }}</span>
       </div>
       <span class="frame-gloss" aria-hidden="true"></span>
+      <span v-if="battleAutoTag" class="battle-armor-badge">备战着装</span>
       <span v-if="canSwitch && activeIndex >= 0" class="portrait-switch-badge" aria-hidden="true">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12.5 5.5H4.2l2.2-2.2" />
@@ -137,7 +165,9 @@ function onPortraitError() {
       </span>
     </div>
 
-    <figcaption class="portrait-caption">{{ emotion }} · {{ heroineName }}</figcaption>
+    <figcaption class="portrait-caption">
+      {{ hasOverride && outfitLabel ? `${outfitLabel} · ${heroineName}` : `${emotion} · ${heroineName}` }}
+    </figcaption>
   </figure>
 </template>
 
@@ -228,6 +258,23 @@ function onPortraitError() {
   width: 11px;
   height: 11px;
   flex-shrink: 0;
+}
+
+.battle-armor-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.86), rgba(127, 29, 29, 0.88));
+  border: 1px solid rgba(252, 165, 165, 0.56);
+  color: #fff1f2;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
 }
 
 /* Glass gloss sweep */

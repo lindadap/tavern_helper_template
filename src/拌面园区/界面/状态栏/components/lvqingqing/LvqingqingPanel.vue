@@ -9,11 +9,21 @@ import SpecialButton from '../SpecialButton.vue';
 import CompanyMapPanel from '../CompanyMapPanel.vue';
 import RosterPanel from '../RosterPanel.vue';
 import FamePanel from '../FamePanel.vue';
+import CgGalleryPanel from '../CgGalleryPanel.vue';
 import OnboardingTutorial, { type TourStepId } from '../OnboardingTutorial.vue';
 import ShapingMeter from './ShapingMeter.vue';
 import NutritionMeter from '../wutiantian/NutritionMeter.vue';
 import type { RolledHeteromorph } from '../../../../heteromorph-pool';
 import type { ParkFameState } from '../../../../park-fame';
+import type { ResolvedCgItem } from '../../../../cg-catalog';
+import {
+  getUnlockedOutfitEmotionBonus,
+  resolveOutfitImages,
+  SHOP_ITEM_BY_ID,
+  type OutfitHeroineId,
+  type ResolvedShopView,
+  type ShopItemSpec,
+} from '../../../../shop-catalog';
 import type { HeroineMapEntry, MapOccupant } from '../../map-data';
 import type { RosterArchiveMap } from '../../roster-archive';
 import type { DispatchAssignment } from '../../dispatch';
@@ -30,6 +40,7 @@ const props = defineProps<{
   playerName: string;
   day: number;
   timeSlot: TimeSlot;
+  inBattle?: boolean;
   heroine: Schema['吕青青'];
   wutiantian: Schema['吴恬恬'];
   effectiveStage?: Schema['吕青青']['$阶段'];
@@ -42,6 +53,8 @@ const props = defineProps<{
   roster: Record<string, RosterMember>;
   archive: RosterArchiveMap;
   fame: ParkFameState;
+  shopView: ResolvedShopView;
+  cgItems: readonly ResolvedCgItem[];
   floorId?: number;
   mapBusy: boolean;
   mapNotice: string;
@@ -57,11 +70,14 @@ defineEmits<{
   'dispatch-out': [payload: { assignments: DispatchAssignment[]; note: string }];
   'dispatch-recall': [payload: { names: string[]; note: string }];
   'map-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
+  'shop-order': [payload: { itemIds: string[]; reasonInput: string }];
+  'equip-outfit': [payload: { heroine: OutfitHeroineId; outfitId: string | null }];
 }>();
 
 const rootElRef = ref<HTMLElement | null>(null);
 const mapPanelRef = ref<InstanceType<typeof CompanyMapPanel>>();
 const rosterPanelRef = ref<InstanceType<typeof RosterPanel>>();
+const cgGalleryRef = ref<InstanceType<typeof CgGalleryPanel>>();
 const tutorialRef = ref<InstanceType<typeof OnboardingTutorial>>();
 
 let savedTourMapView: 'park' | 'city' = 'park';
@@ -72,6 +88,9 @@ function handleOpenDispatch(mode: 'out' | 'recall') {
 }
 function handleOpenTutorial() {
   tutorialRef.value?.openManual();
+}
+function handleOpenGallery() {
+  cgGalleryRef.value?.openAndFocus();
 }
 
 function handleTourOpen() {
@@ -104,6 +123,16 @@ function handleTourApplyStep(stepId: TourStepId) {
       rosterPanelRef.value?.setExpanded(false);
       mapPanelRef.value?.openTourBattle();
       break;
+    case 'room-workarea':
+      mapPanelRef.value?.closeTourPreviews();
+      mapPanelRef.value?.setMapView('park');
+      mapPanelRef.value?.selectRoom('办公区');
+      rosterPanelRef.value?.setExpanded(false);
+      break;
+    case 'shop-modal':
+      rosterPanelRef.value?.setExpanded(false);
+      mapPanelRef.value?.openTourShop();
+      break;
     case 'roster-dispatch':
       mapPanelRef.value?.closeTourPreviews();
       mapPanelRef.value?.setMapView('park');
@@ -130,6 +159,8 @@ function handleTourApplyStep(stepId: TourStepId) {
 function handleTourDemoAction(stepId: TourStepId) {
   if (stepId === 'battle-modal') {
     mapPanelRef.value?.rerollTourOpponent();
+  } else if (stepId === 'shop-modal') {
+    mapPanelRef.value?.cycleTourShopCategory();
   }
 }
 
@@ -173,6 +204,52 @@ const isWttShown = computed(() => hasActiveHeroine.value && shownHeroineId.value
 
 const lqqShownStage = computed(() => props.effectiveStage ?? props.heroine.$阶段);
 const wttShownStage = computed<NutritionStage>(() => props.wutiantian.已结算阶段);
+
+const wardrobeOpenFor = ref<HeroineId | null>(null);
+
+function ownedOutfitsOf(heroine: HeroineId): ShopItemSpec[] {
+  return props.shopView.ownedOutfitsByHeroine[heroine] ?? [];
+}
+
+function activeOutfitInfo(heroine: HeroineId): {
+  spec: ShopItemSpec | null;
+  images: readonly string[];
+  battleAuto: boolean;
+} {
+  const battleArmor = props.inBattle ? props.shopView.battleArmorByHeroine[heroine] : undefined;
+  if (battleArmor) {
+    return {
+      spec: battleArmor,
+      images: resolveOutfitImages(battleArmor, wttShownStage.value, props.wutiantian.养分值),
+      battleAuto: true,
+    };
+  }
+  const equippedId = props.shopView.equippedOutfits[heroine];
+  const equippedSpec = equippedId ? SHOP_ITEM_BY_ID[equippedId] : undefined;
+  if (equippedSpec && equippedSpec.outfit?.heroine === heroine) {
+    return {
+      spec: equippedSpec,
+      images: resolveOutfitImages(equippedSpec, wttShownStage.value, props.wutiantian.养分值),
+      battleAuto: false,
+    };
+  }
+  return { spec: null, images: [], battleAuto: false };
+}
+
+const lqqActiveOutfit = computed(() => activeOutfitInfo('吕青青'));
+const wttActiveOutfit = computed(() => activeOutfitInfo('吴恬恬'));
+const lqqOwnedOutfits = computed(() => ownedOutfitsOf('吕青青'));
+const wttOwnedOutfits = computed(() => ownedOutfitsOf('吴恬恬'));
+const lqqEmotionExtraImages = computed(() =>
+  getUnlockedOutfitEmotionBonus('吕青青', props.heroine.情绪, lqqOwnedOutfits.value),
+);
+const wttEmotionExtraImages = computed(() =>
+  getUnlockedOutfitEmotionBonus('吴恬恬', props.wutiantian.情绪, wttOwnedOutfits.value, wttShownStage.value),
+);
+
+function toggleWardrobe(heroine: HeroineId) {
+  wardrobeOpenFor.value = wardrobeOpenFor.value === heroine ? null : heroine;
+}
 
 const activeStageLabel = computed(() =>
   isWttShown.value ? wttShownStage.value : lqqShownStage.value,
@@ -247,6 +324,7 @@ const PETALS = [
       :present="hasActiveHeroine"
       :heroine-name="shownHeroineId"
       @open-tutorial="handleOpenTutorial"
+      @open-gallery="handleOpenGallery"
     />
 
     <OnboardingTutorial
@@ -314,10 +392,63 @@ const PETALS = [
             <PortraitStage
               :emotion="heroine.情绪"
               :portraits="LVQINGQING_PORTRAITS"
+              :extra-images="lqqEmotionExtraImages"
+              :override-images="lqqActiveOutfit.images"
+              :override-key="lqqActiveOutfit.spec ? `outfit:${lqqActiveOutfit.spec.id}` : undefined"
+              :outfit-label="lqqActiveOutfit.spec?.outfit?.shortLabel"
+              :battle-auto-tag="lqqActiveOutfit.battleAuto"
               heroine-name="吕青青"
               :floor-id="floorId ?? 0"
               :chat-seed="fame.seed"
             />
+          </div>
+
+          <div v-if="lqqOwnedOutfits.length > 0" class="wardrobe-bar">
+            <button
+              type="button"
+              class="wardrobe-pill"
+              :class="{ 'is-custom': Boolean(lqqActiveOutfit.spec), 'is-battle': lqqActiveOutfit.battleAuto }"
+              :aria-expanded="wardrobeOpenFor === '吕青青'"
+              @click="toggleWardrobe('吕青青')"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4a2 2 0 1 1 2 2l5.5 3.6a1.4 1.4 0 0 1-.8 2.6H5.3a1.4 1.4 0 0 1-.8-2.6L10 6" />
+                <path d="M5 17h14" />
+              </svg>
+              <span>
+                {{
+                  lqqActiveOutfit.battleAuto
+                    ? `备战：${lqqActiveOutfit.spec?.outfit?.shortLabel}`
+                    : lqqActiveOutfit.spec
+                      ? `穿搭：${lqqActiveOutfit.spec.outfit?.shortLabel}`
+                      : '穿搭：日常（随情绪）'
+                }}
+              </span>
+              <svg class="wardrobe-chev" :class="{ 'is-open': wardrobeOpenFor === '吕青青' }" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4.5 6.5L8 10l3.5-3.5" />
+              </svg>
+            </button>
+
+            <div v-if="wardrobeOpenFor === '吕青青'" class="wardrobe-drawer">
+              <button
+                type="button"
+                class="wardrobe-opt"
+                :class="{ 'is-active': !shopView.equippedOutfits['吕青青'] }"
+                @click="$emit('equip-outfit', { heroine: '吕青青', outfitId: null }); wardrobeOpenFor = null"
+              >
+                日常（随情绪）
+              </button>
+              <button
+                v-for="o in lqqOwnedOutfits"
+                :key="o.id"
+                type="button"
+                class="wardrobe-opt"
+                :class="{ 'is-active': shopView.equippedOutfits['吕青青'] === o.id }"
+                @click="$emit('equip-outfit', { heroine: '吕青青', outfitId: o.id }); wardrobeOpenFor = null"
+              >
+                {{ o.outfit?.shortLabel || o.name }}
+              </button>
+            </div>
           </div>
 
           <ShapingMeter
@@ -367,10 +498,63 @@ const PETALS = [
               :emotion="wutiantian.情绪"
               :portrait-key="makeWutiantianPortraitKey(wttShownStage, wutiantian.情绪)"
               :portraits="WUTIANTIAN_PORTRAIT_POOL"
+              :extra-images="wttEmotionExtraImages"
+              :override-images="wttActiveOutfit.images"
+              :override-key="wttActiveOutfit.spec ? `outfit:${wttActiveOutfit.spec.id}:${wttShownStage}` : undefined"
+              :outfit-label="wttActiveOutfit.spec?.outfit?.shortLabel"
+              :battle-auto-tag="wttActiveOutfit.battleAuto"
               heroine-name="吴恬恬"
               :floor-id="floorId ?? 0"
               :chat-seed="fame.seed"
             />
+          </div>
+
+          <div v-if="wttOwnedOutfits.length > 0" class="wardrobe-bar">
+            <button
+              type="button"
+              class="wardrobe-pill is-wtt"
+              :class="{ 'is-custom': Boolean(wttActiveOutfit.spec), 'is-battle': wttActiveOutfit.battleAuto }"
+              :aria-expanded="wardrobeOpenFor === '吴恬恬'"
+              @click="toggleWardrobe('吴恬恬')"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4a2 2 0 1 1 2 2l5.5 3.6a1.4 1.4 0 0 1-.8 2.6H5.3a1.4 1.4 0 0 1-.8-2.6L10 6" />
+                <path d="M5 17h14" />
+              </svg>
+              <span>
+                {{
+                  wttActiveOutfit.battleAuto
+                    ? `备战：${wttActiveOutfit.spec?.outfit?.shortLabel}`
+                    : wttActiveOutfit.spec
+                      ? `穿搭：${wttActiveOutfit.spec.outfit?.shortLabel}`
+                      : '穿搭：日常（随情绪）'
+                }}
+              </span>
+              <svg class="wardrobe-chev" :class="{ 'is-open': wardrobeOpenFor === '吴恬恬' }" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4.5 6.5L8 10l3.5-3.5" />
+              </svg>
+            </button>
+
+            <div v-if="wardrobeOpenFor === '吴恬恬'" class="wardrobe-drawer">
+              <button
+                type="button"
+                class="wardrobe-opt"
+                :class="{ 'is-active': !shopView.equippedOutfits['吴恬恬'] }"
+                @click="$emit('equip-outfit', { heroine: '吴恬恬', outfitId: null }); wardrobeOpenFor = null"
+              >
+                日常（随情绪）
+              </button>
+              <button
+                v-for="o in wttOwnedOutfits"
+                :key="o.id"
+                type="button"
+                class="wardrobe-opt"
+                :class="{ 'is-active': shopView.equippedOutfits['吴恬恬'] === o.id }"
+                @click="$emit('equip-outfit', { heroine: '吴恬恬', outfitId: o.id }); wardrobeOpenFor = null"
+              >
+                {{ o.outfit?.shortLabel || o.name }}
+              </button>
+            </div>
           </div>
 
           <NutritionMeter
@@ -404,6 +588,8 @@ const PETALS = [
       :occupants="occupants"
       :roster="roster"
       :archive="archive"
+      :shop-view="shopView"
+      :wutiantian-joined="wutiantian.已入园 === true"
       :busy="mapBusy"
       :notice="mapNotice"
       :can-edit="canEditMap"
@@ -411,6 +597,8 @@ const PETALS = [
       @dispatch-out="$emit('dispatch-out', $event)"
       @dispatch-recall="$emit('dispatch-recall', $event)"
       @map-travel="$emit('map-travel', $event)"
+      @shop-order="$emit('shop-order', $event)"
+      @equip-outfit="$emit('equip-outfit', $event)"
     />
 
     <RosterPanel
@@ -427,6 +615,11 @@ const PETALS = [
       :day="day"
       :fame="fame"
       :archive="archive"
+    />
+
+    <CgGalleryPanel
+      ref="cgGalleryRef"
+      :items="cgItems"
     />
   </section>
 </template>
@@ -792,5 +985,97 @@ const PETALS = [
 @keyframes halo-rotate {
   from { transform: translate(-50%, -50%) rotate(0deg); }
   to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.wardrobe-bar {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: -4px;
+}
+
+.wardrobe-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(165, 180, 252, 0.32);
+  background: rgba(15, 22, 54, 0.72);
+  color: rgba(230, 236, 255, 0.88);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.wardrobe-pill.is-wtt {
+  border-color: rgba(249, 168, 212, 0.38);
+  background: rgba(46, 20, 48, 0.74);
+  color: #fce7f3;
+}
+
+.wardrobe-pill.is-custom {
+  border-color: rgba(125, 211, 252, 0.6);
+  background: rgba(14, 116, 144, 0.28);
+  color: #f0f9ff;
+}
+
+.wardrobe-pill.is-battle {
+  border-color: rgba(252, 165, 165, 0.68);
+  background: rgba(153, 27, 27, 0.42);
+  color: #fff1f2;
+}
+
+.wardrobe-pill svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.wardrobe-chev {
+  transition: transform 0.2s ease;
+}
+
+.wardrobe-chev.is-open {
+  transform: rotate(180deg);
+}
+
+.wardrobe-drawer {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 14, 34, 0.82);
+}
+
+.wardrobe-opt {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(226, 232, 255, 0.78);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wardrobe-opt.is-active {
+  border-color: rgba(249, 168, 212, 0.68);
+  background: rgba(244, 114, 182, 0.24);
+  color: #ffffff;
 }
 </style>

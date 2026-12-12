@@ -23,6 +23,9 @@ export const LVQINGQING_PORTRAITS: EmotionPortraitPool = {
     'https://i.meee.com.tw/tn2zndz.png',
     'https://i.meee.com.tw/MwUNW3l.png',
   ],
+  沉溺快感: [
+    'https://i.meee.com.tw/ORqR7h6.png',
+  ],
   生气: [
     'https://i.meee.com.tw/klD9Ncz.png',
     'https://i.meee.com.tw/LbjeNcY.png',

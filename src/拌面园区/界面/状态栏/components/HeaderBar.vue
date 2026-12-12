@@ -12,6 +12,7 @@ defineProps<{
 
 defineEmits<{
   'open-tutorial': [];
+  'open-gallery': [];
 }>();
 </script>
 
@@ -26,6 +27,19 @@ defineEmits<{
     </div>
     <div class="header-right">
       <span class="day-chip">第 {{ day }} 天 · {{ timeSlot }}</span>
+      <button
+        type="button"
+        class="help-btn gallery-btn"
+        aria-label="打开 CG 回忆图库"
+        title="CG 回忆图库"
+        @click="$emit('open-gallery')"
+      >
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="2.8" width="12" height="10.4" rx="2" />
+          <circle cx="5.7" cy="6.2" r="1" />
+          <path d="M14 10.6l-3.1-3.1a1 1 0 0 0-1.4 0L4.8 12.2" />
+        </svg>
+      </button>
       <button
         type="button"
         class="help-btn"

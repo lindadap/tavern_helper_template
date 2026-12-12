@@ -7,6 +7,7 @@ const emojiByEmotion = {
   平静: '😌',
   开心: '😄',
   发情: '😍',
+  沉溺快感: '🥵',
   生气: '😠',
   暴怒: '🤬',
   吃醋: '😤',
@@ -23,7 +24,7 @@ const emojiByEmotion = {
       <span class="orb-icon" aria-hidden="true">{{ emojiByEmotion[emotion] }}</span>
       <span class="orb-ring"></span>
     </div>
-    <span class="emotion-name">{{ emotion }}</span>
+    <span class="emotion-name" :class="{ 'is-long': emotion.length > 2 }">{{ emotion }}</span>
   </section>
 </template>
 
@@ -73,6 +74,12 @@ const emojiByEmotion = {
   color: var(--c-accent);
   text-shadow: 0 0 14px color-mix(in srgb, var(--c-accent) 60%, transparent);
   transition: color 0.5s ease;
+  white-space: nowrap;
+}
+
+.emotion-name.is-long {
+  font-size: 13.5px;
+  letter-spacing: 1px;
 }
 
 @keyframes orb-pulse {

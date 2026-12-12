@@ -3,6 +3,7 @@ import {
   ROSTER_SOFT_CAP,
   Schema,
   WUTIANTIAN_COMBAT_POWER,
+  wutiantianCombatBonusOf,
 } from '../../schema';
 import {
   formatHeteromorphPromptBrief,
@@ -62,8 +63,12 @@ export function buildArenaBattlePrompt(
     const wttPower = data.吴恬恬._战力 ?? WUTIANTIAN_COMBAT_POWER;
     const diff = powerDiffModifier(wttPower, opponent.combatPower);
     const diffText = diff >= 0 ? `+${diff}` : `${diff}`;
+    const wttStage = data.吴恬恬.已结算阶段;
+    const wttBonus = wutiantianCombatBonusOf(wttStage);
+    const totalMod = diff + wttBonus;
+    const totalText = totalMod >= 0 ? `+${totalMod}` : `${totalMod}`;
     allyLines.push(
-      `- 吴恬恬（核心主角·平时隐藏实力、擅近身锁技）：隐藏战力 ${wttPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${diffText}。`,
+      `- 吴恬恬（核心主角·平时隐藏实力、擅近身锁技）：隐藏战力 ${wttPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${diffText}；当前为「${wttStage}」体态阶段 → 阶段加值 +${wttBonus}（综合固定修正 ${totalText}）。`,
     );
   }
 
@@ -83,6 +88,16 @@ export function buildArenaBattlePrompt(
     allyLines.push(
       `- 若安排吕青青出战参考：隐藏战力 ${lqqPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${diffText}；当前为第${stageInfo.stageIndex}阶段「${data.吕青青.$阶段}」→ 阶段加值 +${stageInfo.bonus}。`,
     );
+    if (data.吴恬恬.已入园) {
+      const wttPower = data.吴恬恬._战力 ?? WUTIANTIAN_COMBAT_POWER;
+      const wDiff = powerDiffModifier(wttPower, opponent.combatPower);
+      const wDiffText = wDiff >= 0 ? `+${wDiff}` : `${wDiff}`;
+      const wttStage = data.吴恬恬.已结算阶段;
+      const wttBonus = wutiantianCombatBonusOf(wttStage);
+      allyLines.push(
+        `- 若安排吴恬恬出战参考：隐藏战力 ${wttPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${wDiffText}；当前为「${wttStage}」体态阶段 → 阶段加值 +${wttBonus}。`,
+      );
+    }
     for (const [name, member] of Object.entries(data.名册)) {
       const mDiff = powerDiffModifier(member._战力, opponent.combatPower);
       const mDiffText = mDiff >= 0 ? `+${mDiff}` : `${mDiff}`;
@@ -114,7 +129,7 @@ export function buildArenaBattlePrompt(
     '【演出与系统要求】',
     '1. 本回合已立刻启用 <地下斗兽场_D20战斗系统>：先写出己方听到{{user}}赛前话语/小动作后的生动反应与新异种娘被押入斗兽场展开交锋的画面，并按公式附上精美的 D20 战术检定 HTML 面板（逐项标明原始骰面、战力差加值与原因、阶段加值与原因、情境/干预修正、考验难度 DC 与判定结果）。',
     '2. 若{{user}}在上方已采取赛前下药、准备防护装备或打气许诺等行动，必须在正文与 DC/加值中立刻体现；同时自然穿插观战台系统语音或控制台微光的含蓄暗示，留出空间让{{user}}决定是否暗中做手脚或继续指挥。',
-    '3. 变量更新要求：若本回合战斗尚未结束，保持 `/系统/战斗中` 为 `true`；若本回合已经分出胜负，立刻将 `/系统/战斗中` 设为 `false`，并无论输赢都将新异种娘送入 B1「调教室」（`/名册/<新名字>/位置` 为 `"调教室"`）。同步将「系统.玩家位置」与实际参战角色的「位置」更新为「训练场/斗兽场」（若吕青青参战则「吕青青.在场」为 true）。',
+    '3. 变量更新要求：若本回合战斗尚未结束，保持 `/系统/战斗中` 为 `true`；若本回合已经分出胜负，立刻将 `/系统/战斗中` 设为 `false`，并无论输赢都将新异种娘送入 B1「调教室」（`/名册/<新名字>/位置` 为 `"调教室"`）。同步将「系统.玩家位置」与实际参战角色的「位置」更新为「训练场/斗兽场」（若吕青青或吴恬恬参战则将对应主角的「在场」设为 true）。',
     '</ArenaBattleEvent>',
   ].join('\n');
 

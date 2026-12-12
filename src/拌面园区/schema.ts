@@ -11,10 +11,10 @@ import {
 export { CITY_LOCATIONS, DISPATCH_FIT_TIERS, isCityLocation, normalizeCityLocation };
 export type { CityLocation, DispatchFitTier };
 
-export const EMOTIONS = ['平静', '开心', '发情', '生气', '暴怒', '委屈', '无语', '害羞'] as const;
+export const EMOTIONS = ['平静', '开心', '发情', '沉溺快感', '生气', '暴怒', '委屈', '无语', '害羞'] as const;
 export const WUTIANTIAN_EMOTIONS = ['平静', '开心', '发情', '生气', '吃醋', '委屈', '害羞'] as const;
 export type WutiantianEmotion = (typeof WUTIANTIAN_EMOTIONS)[number];
-export const ALL_EMOTIONS = ['平静', '开心', '发情', '生气', '暴怒', '吃醋', '委屈', '无语', '害羞'] as const;
+export const ALL_EMOTIONS = ['平静', '开心', '发情', '沉溺快感', '生气', '暴怒', '吃醋', '委屈', '无语', '害羞'] as const;
 export type AnyEmotion = (typeof ALL_EMOTIONS)[number];
 
 export function normalizeWutiantianEmotion(raw: unknown): WutiantianEmotion {
@@ -22,6 +22,7 @@ export function normalizeWutiantianEmotion(raw: unknown): WutiantianEmotion {
   if ((WUTIANTIAN_EMOTIONS as readonly string[]).includes(val)) {
     return val as WutiantianEmotion;
   }
+  if (val === '沉溺快感') return '发情';
   if (val === '暴怒') return '生气';
   if (val === '无语') return '委屈';
   return '委屈';
@@ -54,6 +55,25 @@ export const BATTLE_IDLE_SHUTOFF_TURNS = 3;
 
 export const NUTRITION_STAGES = ['初始', '纤细', '匀称', '丰满', '超重'] as const;
 export type NutritionStage = (typeof NUTRITION_STAGES)[number];
+
+/**
+ * Wu Tiantian's D20 combat stage bonus based on her settled nutrition stage:
+ * - 初始: +0, 纤细: +2, 匀称: +3 (peak balance), 丰满: +2, 超重: +1
+ */
+export function wutiantianCombatBonusOf(stage: NutritionStage): number {
+  switch (stage) {
+    case '初始':
+      return 0;
+    case '纤细':
+      return 2;
+    case '匀称':
+      return 3;
+    case '丰满':
+      return 2;
+    case '超重':
+      return 1;
+  }
+}
 
 export function nutritionStageOf(value: number): NutritionStage {
   if (value < 40) return '初始';

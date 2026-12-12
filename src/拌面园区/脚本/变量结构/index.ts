@@ -16,6 +16,16 @@ import {
   STORY_MILESTONES_KEY,
   type StoryMilestonesMap,
 } from '../../story-milestones';
+import {
+  CG_GALLERY_KEY,
+  reconcileCgGalleryWithFloors,
+  sanitizeCgGallery,
+  type SimpleChatFloor,
+} from '../../cg-catalog';
+import {
+  settleShopStateForDay,
+  SHOP_STATE_KEY,
+} from '../../shop-catalog';
 import { applyPostUpdateRules } from './limits';
 
 function readRecentMessagePair(): { lastAiMessage: string; lastUserMessage: string } {
@@ -58,6 +68,64 @@ function readCurrentMilestones(): {
   }
 }
 
+function readAllAssistantFloors(latestFloorId?: number): SimpleChatFloor[] {
+  try {
+    if (typeof getChatMessages !== 'function') return [];
+    const lastId =
+      latestFloorId !== undefined && Number.isFinite(latestFloorId) && latestFloorId >= 0
+        ? Math.floor(latestFloorId)
+        : typeof getLastMessageId === 'function'
+          ? getLastMessageId()
+          : 0;
+    const range = lastId >= 0 ? `0-${lastId}` : 0;
+    const msgs = getChatMessages(range, { role: 'assistant' }) as SimpleChatFloor[];
+    return Array.isArray(msgs) ? msgs : [];
+  } catch {
+    return [];
+  }
+}
+
+async function syncCgGalleryOnly(currentDayHint?: number) {
+  if (typeof getVariables !== 'function' || typeof updateVariablesWith !== 'function') return;
+  try {
+    const latestFloorId = typeof getLastMessageId === 'function' ? getLastMessageId() : undefined;
+    const vars = getVariables({ type: 'chat' }) as Record<string, unknown> | undefined;
+    const existingGallery = sanitizeCgGallery(vars?.[CG_GALLERY_KEY]);
+    const floors = readAllAssistantFloors(latestFloorId);
+    const fallbackDay =
+      currentDayHint !== undefined && Number.isFinite(currentDayHint) && currentDayHint >= 1
+        ? Math.floor(currentDayHint)
+        : (() => {
+            try {
+              const latestVars =
+                latestFloorId !== undefined && latestFloorId >= 0
+                  ? (getVariables({ type: 'message', message_id: latestFloorId }) as Record<string, any> | undefined)
+                  : undefined;
+              const d = Number(latestVars?.stat_data?.系统?.天数 ?? 1);
+              return Number.isFinite(d) && d >= 1 ? Math.floor(d) : 1;
+            } catch {
+              return 1;
+            }
+          })();
+
+    const galleryRes = reconcileCgGalleryWithFloors(existingGallery, floors, fallbackDay, latestFloorId);
+    if (!galleryRes.changed) return;
+
+    await updateVariablesWith(
+      chatVars => {
+        chatVars[CG_GALLERY_KEY] = galleryRes.next;
+        return chatVars;
+      },
+      { type: 'chat' },
+    );
+    if (galleryRes.newlyUnlocked.length > 0) {
+      console.info(`[拌面园区] 正文插图已自动收录至 CG 图库: ${galleryRes.newlyUnlocked.join('、')}`);
+    }
+  } catch (error) {
+    console.error('[拌面园区] CG 图库自动同步失败', error);
+  }
+}
+
 async function syncChatSidecars(
   changes: Record<string, OutpostDelta>,
   currentDay: number,
@@ -82,7 +150,23 @@ async function syncChatSidecars(
       { latestFloorId },
     );
 
-    if (changedNames.length === 0 && !fameRes.changed && !prunedMilestones) return;
+    const existingGallery = sanitizeCgGallery(vars?.[CG_GALLERY_KEY]);
+    const floors = readAllAssistantFloors(latestFloorId);
+    const galleryRes = reconcileCgGalleryWithFloors(existingGallery, floors, safeDay, latestFloorId);
+
+    const shopRes = settleShopStateForDay(vars?.[SHOP_STATE_KEY], safeDay, nextArchive, {
+      latestFloorId,
+    });
+
+    if (
+      changedNames.length === 0 &&
+      !fameRes.changed &&
+      !prunedMilestones &&
+      !galleryRes.changed &&
+      !shopRes.changed
+    ) {
+      return;
+    }
 
     await updateVariablesWith(
       chatVars => {
@@ -94,6 +178,12 @@ async function syncChatSidecars(
         }
         if (prunedMilestones) {
           chatVars[STORY_MILESTONES_KEY] = prunedMilestones;
+        }
+        if (galleryRes.changed) {
+          chatVars[CG_GALLERY_KEY] = galleryRes.next;
+        }
+        if (shopRes.changed) {
+          chatVars[SHOP_STATE_KEY] = shopRes.state;
         }
         return chatVars;
       },
@@ -107,6 +197,12 @@ async function syncChatSidecars(
       console.info(
         `[拌面园区] 已完成 5 日名气结算（第${fameRes.state.lastSettledDay}天）：本次提升 ${gained} 名，当前第 ${fameRes.state.rank} 名（${fameRes.state.tier}）`,
       );
+    }
+    if (galleryRes.newlyUnlocked.length > 0) {
+      console.info(`[拌面园区] 正文插图已自动收录至 CG 图库: ${galleryRes.newlyUnlocked.join('、')}`);
+    }
+    if (shopRes.earnedToday > 0) {
+      console.info(`[拌面园区] 已自动结算外派每日信用点入账: +${shopRes.earnedToday} 点`);
     }
   } catch (error) {
     console.error('[拌面园区] 聊天级扩展数据同步失败', error);
@@ -144,6 +240,21 @@ async function start() {
     }
     void syncChatSidecars(outpostChanges, currentDay, latestFloorId, milestonesToPersist);
   });
+
+  if (typeof tavern_events !== 'undefined') {
+    for (const evt of [
+      tavern_events.MESSAGE_RECEIVED,
+      tavern_events.MESSAGE_SWIPED,
+      tavern_events.MESSAGE_DELETED,
+      tavern_events.MESSAGE_EDITED,
+    ]) {
+      if (evt) {
+        eventOn(evt, () => {
+          void syncCgGalleryOnly();
+        });
+      }
+    }
+  }
   console.info('[拌面园区] 单角色变量结构已注册');
 }
 
