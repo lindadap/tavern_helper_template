@@ -13,7 +13,7 @@ import {
   type DispatchAssignment,
 } from './dispatch';
 import { applyMapTravelState, buildMapTravelPrompt, sendMapTravelPrompt } from './map-travel';
-import { Schema, type MapLocation } from '../../schema';
+import { isMeowLocation, Schema, type MapLocation } from '../../schema';
 import { resolveImpressionColorHex, type RolledHeteromorph } from '../../heteromorph-pool';
 import {
   DEFAULT_FAME_SEED,
@@ -26,8 +26,10 @@ import {
 import {
   getHeroineLockState,
   getPendingDayJoinMilestones,
+  getPendingMeowFirstVisitMilestone,
   getPendingWutiantianStories,
   resolveLvqingqingStage,
+  resolveTansangsangStage,
   sortPendingMilestones,
   type StoryMilestoneMeta,
   type StoryMilestonesMap,
@@ -154,6 +156,14 @@ const effectiveLvqingqingStage = computed(() =>
     milestoneViewCtx.value,
   ),
 );
+const effectiveTansangsangStage = computed(() =>
+  resolveTansangsangStage(
+    data.value.谭丧丧.融化度,
+    data.value.谭丧丧.爱恋确认,
+    milestones.value,
+    milestoneViewCtx.value,
+  ),
+);
 const cgItems = computed<ResolvedCgItem[]>(() =>
   resolveCgGalleryItems(
     data.value,
@@ -173,16 +183,31 @@ const lvqingqingLockState = computed(() =>
     milestoneViewCtx.value,
   ),
 );
+const tansangsangLockState = computed(() =>
+  data.value.谭丧丧.已入园
+    ? getHeroineLockState(
+        '谭丧丧',
+        data.value.谭丧丧.融化度,
+        data.value.谭丧丧.爱恋确认,
+        milestones.value,
+        milestoneViewCtx.value,
+      )
+    : { status: 'none' as const, milestone: null },
+);
 const pendingMilestones = computed<StoryMilestoneMeta[]>(() => {
   const list: StoryMilestoneMeta[] = [];
   if (lvqingqingLockState.value.status === 'ready' && lvqingqingLockState.value.milestone) {
     list.push(lvqingqingLockState.value.milestone);
+  }
+  if (tansangsangLockState.value.status === 'ready' && tansangsangLockState.value.milestone) {
+    list.push(tansangsangLockState.value.milestone);
   }
   const dayJoins = getPendingDayJoinMilestones(
     data.value.系统.天数,
     data.value.吴恬恬.已入园,
     milestones.value,
     milestoneViewCtx.value,
+    data.value.谭丧丧.已入园,
   );
   const wttStories = getPendingWutiantianStories(
     data.value.系统.天数,
@@ -312,6 +337,15 @@ const heroineEntries = computed<HeroineMapEntry[]>(() => {
       stageLabel: data.value.吴恬恬.已结算阶段,
     });
   }
+  if (data.value.谭丧丧.已入园) {
+    list.push({
+      id: '谭丧丧',
+      name: '谭丧丧',
+      location: data.value.谭丧丧.位置,
+      colorHex: '#6ee7b7',
+      stageLabel: effectiveTansangsangStage.value,
+    });
+  }
   return list;
 });
 
@@ -327,6 +361,15 @@ const occupants = computed<MapOccupant[]>(() => {
       kind: 'heroine',
       location: data.value.吴恬恬.位置,
       color: '#f48fb1',
+    });
+  }
+  if (data.value.谭丧丧.已入园) {
+    list.push({
+      id: 'tansangsang',
+      name: '谭丧丧',
+      kind: 'heroine',
+      location: data.value.谭丧丧.位置,
+      color: '#6ee7b7',
     });
   }
   for (const [name, member] of Object.entries(data.value.名册)) {
@@ -436,6 +479,7 @@ async function handleMapTravel(payload: {
   destination: MapLocation;
   companionIds: string[];
   reasonInput: string;
+  captureNewHeteromorph?: boolean;
 }) {
   if (pending.value || mapBusy.value) return;
   canEditMap.value = checkIsLatestFloor();
@@ -446,11 +490,43 @@ async function handleMapTravel(payload: {
   pending.value = true;
   mapBusy.value = true;
   try {
+    // First-ever portal departure to Meow Planet automatically triggers Tan Sangsang's arrival story!
+    if (isMeowLocation(payload.destination)) {
+      const firstMeowStory = getPendingMeowFirstVisitMilestone(
+        data.value.谭丧丧.已入园,
+        milestones.value,
+        milestoneViewCtx.value,
+      );
+      if (firstMeowStory) {
+        const res = await executeStoryMilestone(
+          props.source,
+          firstMeowStory.id,
+          data.value,
+          milestones.value,
+          archive.value,
+        );
+        milestones.value = res.nextMilestones;
+        if (res.nextFame) {
+          rawFame.value = res.nextFame;
+        }
+        if (props.source === 'preview') {
+          preview!.value = res.nextData;
+        } else {
+          latestFloorId.value = readLatestFloorId();
+          canEditMap.value = checkIsLatestFloor();
+        }
+        void syncCgGalleryState();
+        mapNotice.value = res.notice || '首次前往喵星触发邂逅剧情，谭丧丧已正式入园！';
+        return;
+      }
+    }
+
     const plan = applyMapTravelState(
       data.value,
       archive.value,
       payload.destination,
       payload.companionIds,
+      { captureNewHeteromorph: payload.captureNewHeteromorph },
     );
     await writeLatestStatData(plan.nextData);
 
@@ -459,6 +535,10 @@ async function handleMapTravel(payload: {
 
     if (plan.mode === 'park_private_move' && plan.companionNames.length > 0) {
       mapNotice.value = `已单独带 ${plan.companionNames.join('、')} 前往 ${plan.to}`;
+    } else if (plan.mode === 'meow_outbound') {
+      mapNotice.value = plan.moved
+        ? `已开启传送门前往 ${plan.to}`
+        : `停留在 ${plan.to} 继续探索`;
     } else if (plan.mode === 'return_to_park') {
       mapNotice.value =
         plan.companionNames.length > 0
@@ -644,8 +724,11 @@ async function handleTriggerMilestone(milestoneId: string) {
     :in-battle="data.系统.战斗中"
     :heroine="data.吕青青"
     :wutiantian="data.吴恬恬"
+    :tansangsang="data.谭丧丧"
     :effective-stage="effectiveLvqingqingStage"
+    :effective-tss-stage="effectiveTansangsangStage"
     :heroine-lock-state="lvqingqingLockState"
+    :tansangsang-lock-state="tansangsangLockState"
     :pending-milestones="pendingMilestones"
     :action-busy="pending || mapBusy"
     :player-location="data.系统.玩家位置"

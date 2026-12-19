@@ -1,10 +1,11 @@
-import type { EMOTIONS, NutritionStage, WutiantianEmotion } from '../../schema';
+import type { EMOTIONS, NutritionStage, TansangsangEmotion, WutiantianEmotion } from '../../schema';
 
 export type PortraitEntry = string | readonly string[];
 export type PortraitPool = Record<string, PortraitEntry>;
 export type EmotionPortraitPool = Record<(typeof EMOTIONS)[number], readonly string[]>;
 export type WutiantianEmotionPool = Record<WutiantianEmotion, readonly string[]>;
 export type WutiantianStagePortraitMap = Record<NutritionStage, WutiantianEmotionPool>;
+export type TansangsangEmotionPool = Record<TansangsangEmotion, readonly string[]>;
 
 export const LVQINGQING_PORTRAITS: EmotionPortraitPool = {
   平静: [
@@ -217,6 +218,93 @@ export const WUTIANTIAN_PORTRAIT_POOL: PortraitPool = Object.fromEntries(
 
 // Backward-compatible alias pointing to Wu Tiantian's initial-stage emotion map.
 export const WUTIANTIAN_PORTRAITS: WutiantianEmotionPool = WUTIANTIAN_STAGE_PORTRAITS.初始;
+
+// 59 verified portraits across 12 dedicated emotions for 3rd core heroine Tan Sangsang.
+export const TANSANGSANG_PORTRAITS: TansangsangEmotionPool = {
+  平静: [
+    'https://i.meee.com.tw/X73NP9h.png',
+    'https://i.meee.com.tw/ScykRrd.png',
+    'https://i.meee.com.tw/fCh4xw4.png',
+    'https://i.meee.com.tw/nOFqjVK.png',
+    'https://i.meee.com.tw/YxHdTbP.png',
+    'https://i.meee.com.tw/Sdgrb6E.png',
+  ],
+  开心: [
+    'https://i.meee.com.tw/rUxBx7X.png',
+    'https://i.meee.com.tw/c390JHF.png',
+    'https://i.meee.com.tw/79oX0NJ.png',
+    'https://i.meee.com.tw/v6NKeBJ.png',
+    'https://i.meee.com.tw/Fz6xPcb.png',
+    'https://i.meee.com.tw/RAVMppX.png',
+    'https://i.meee.com.tw/G5F9qUB.png',
+    'https://i.meee.com.tw/wdEnwOe.png',
+    'https://i.meee.com.tw/Pa2pbBO.png',
+  ],
+  得意坏笑: [
+    'https://i.meee.com.tw/up7As7B.png',
+    'https://i.meee.com.tw/zRwAGl5.png',
+    'https://i.meee.com.tw/RYQbXQh.png',
+    'https://i.meee.com.tw/EovuMNC.png',
+    'https://i.meee.com.tw/xWhDXyy.png',
+    'https://i.meee.com.tw/FoTaxJg.png',
+    'https://i.meee.com.tw/dbEjdZ9.png',
+  ],
+  害羞: [
+    'https://i.meee.com.tw/8Ps2j6b.png',
+    'https://i.meee.com.tw/AHoIdtH.png',
+    'https://i.meee.com.tw/JvgoS3u.png',
+  ],
+  傲娇: [
+    'https://i.meee.com.tw/o9kyuvu.png',
+    'https://i.meee.com.tw/plv2yTh.png',
+    'https://i.meee.com.tw/1Ywe41A.png',
+    'https://i.meee.com.tw/0wW4HNa.png',
+    'https://i.meee.com.tw/iWy12sN.png',
+  ],
+  生气: [
+    'https://i.meee.com.tw/0YzSw2k.png',
+    'https://i.meee.com.tw/pEkxMzN.png',
+    'https://i.meee.com.tw/BmynO9g.png',
+    'https://i.meee.com.tw/12FP6aK.png',
+    'https://i.meee.com.tw/dSrIHk5.png',
+  ],
+  委屈: [
+    'https://i.meee.com.tw/nHHtWrh.png',
+    'https://i.meee.com.tw/Dj2sVZQ.png',
+    'https://i.meee.com.tw/XGaZbNQ.png',
+    'https://i.meee.com.tw/tZZ6I72.png',
+    'https://i.meee.com.tw/WG6Ldtk.png',
+    'https://i.meee.com.tw/wV4DLXT.png',
+  ],
+  发情: [
+    'https://i.meee.com.tw/j8AUHC3.png',
+    'https://i.meee.com.tw/g5fgzl4.png',
+    'https://i.meee.com.tw/qAj1HQb.png',
+    'https://i.meee.com.tw/toIoASl.png',
+  ],
+  得意忘形: [
+    'https://i.meee.com.tw/0MewlF7.png',
+    'https://i.meee.com.tw/SHvHj6f.png',
+    'https://i.meee.com.tw/M5L0p8D.png',
+    'https://i.meee.com.tw/hMgn37L.png',
+    'https://i.meee.com.tw/Gg275ji.png',
+    'https://i.meee.com.tw/XdagBBm.png',
+  ],
+  挑衅: [
+    'https://i.meee.com.tw/IpAGhdt.png',
+    'https://i.meee.com.tw/gyjLYqo.png',
+  ],
+  沉溺快感: [
+    'https://i.meee.com.tw/oG318uh.png',
+  ],
+  深爱依恋: [
+    'https://i.meee.com.tw/jBHGhTX.png',
+    'https://i.meee.com.tw/fsTzvKT.png',
+    'https://i.meee.com.tw/U60POgK.png',
+    'https://i.meee.com.tw/BxXqLmy.png',
+    'https://i.meee.com.tw/f4Cqzu3.png',
+  ],
+};
 
 export function normalizePortraitList(entry: PortraitEntry | undefined): readonly string[] {
   if (!entry) return [];

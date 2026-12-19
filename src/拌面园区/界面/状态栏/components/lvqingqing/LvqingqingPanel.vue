@@ -31,10 +31,11 @@ import type { HeroineLockState, StoryMilestoneMeta } from '../../../../story-mil
 import {
   LVQINGQING_PORTRAITS,
   makeWutiantianPortraitKey,
+  TANSANGSANG_PORTRAITS,
   WUTIANTIAN_PORTRAIT_POOL,
 } from '../../portraits';
 
-type HeroineId = '吕青青' | '吴恬恬';
+type HeroineId = '吕青青' | '吴恬恬' | '谭丧丧';
 
 const props = defineProps<{
   playerName: string;
@@ -43,8 +44,11 @@ const props = defineProps<{
   inBattle?: boolean;
   heroine: Schema['吕青青'];
   wutiantian: Schema['吴恬恬'];
+  tansangsang: Schema['谭丧丧'];
   effectiveStage?: Schema['吕青青']['$阶段'];
+  effectiveTssStage?: Schema['谭丧丧']['$阶段'];
   heroineLockState?: HeroineLockState;
+  tansangsangLockState?: HeroineLockState;
   pendingMilestones?: StoryMilestoneMeta[];
   actionBusy?: boolean;
   playerLocation: MapLocation;
@@ -69,7 +73,14 @@ defineEmits<{
   'start-battle': [payload: { fighterInput: string; opponent: RolledHeteromorph }];
   'dispatch-out': [payload: { assignments: DispatchAssignment[]; note: string }];
   'dispatch-recall': [payload: { names: string[]; note: string }];
-  'map-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
+  'map-travel': [
+    payload: {
+      destination: MapLocation;
+      companionIds: string[];
+      reasonInput: string;
+      captureNewHeteromorph?: boolean;
+    },
+  ];
   'shop-order': [payload: { itemIds: string[]; reasonInput: string }];
   'equip-outfit': [payload: { heroine: OutfitHeroineId; outfitId: string | null }];
 }>();
@@ -80,7 +91,7 @@ const rosterPanelRef = ref<InstanceType<typeof RosterPanel>>();
 const cgGalleryRef = ref<InstanceType<typeof CgGalleryPanel>>();
 const tutorialRef = ref<InstanceType<typeof OnboardingTutorial>>();
 
-let savedTourMapView: 'park' | 'city' = 'park';
+let savedTourMapView: 'park' | 'city' | 'meow' = 'park';
 let savedTourRosterExpanded = false;
 
 function handleOpenDispatch(mode: 'out' | 'recall') {
@@ -172,11 +183,13 @@ function handleTourClose() {
 
 const lqqPresent = computed(() => props.heroine.在场 === true);
 const wttPresent = computed(() => props.wutiantian.已入园 === true && props.wutiantian.在场 === true);
+const tssPresent = computed(() => props.tansangsang.已入园 === true && props.tansangsang.在场 === true);
 
 const activeHeroines = computed<HeroineId[]>(() => {
   const list: HeroineId[] = [];
   if (lqqPresent.value) list.push('吕青青');
   if (wttPresent.value) list.push('吴恬恬');
+  if (tssPresent.value) list.push('谭丧丧');
   return list;
 });
 
@@ -201,17 +214,19 @@ const shownHeroineId = computed<HeroineId>(() => {
 });
 
 const isWttShown = computed(() => hasActiveHeroine.value && shownHeroineId.value === '吴恬恬');
+const isTssShown = computed(() => hasActiveHeroine.value && shownHeroineId.value === '谭丧丧');
 
 const lqqShownStage = computed(() => props.effectiveStage ?? props.heroine.$阶段);
 const wttShownStage = computed<NutritionStage>(() => props.wutiantian.已结算阶段);
+const tssShownStage = computed(() => props.effectiveTssStage ?? props.tansangsang.$阶段);
 
-const wardrobeOpenFor = ref<HeroineId | null>(null);
+const wardrobeOpenFor = ref<OutfitHeroineId | null>(null);
 
-function ownedOutfitsOf(heroine: HeroineId): ShopItemSpec[] {
+function ownedOutfitsOf(heroine: OutfitHeroineId): ShopItemSpec[] {
   return props.shopView.ownedOutfitsByHeroine[heroine] ?? [];
 }
 
-function activeOutfitInfo(heroine: HeroineId): {
+function activeOutfitInfo(heroine: OutfitHeroineId): {
   spec: ShopItemSpec | null;
   images: readonly string[];
   battleAuto: boolean;
@@ -247,15 +262,15 @@ const wttEmotionExtraImages = computed(() =>
   getUnlockedOutfitEmotionBonus('吴恬恬', props.wutiantian.情绪, wttOwnedOutfits.value, wttShownStage.value),
 );
 
-function toggleWardrobe(heroine: HeroineId) {
+function toggleWardrobe(heroine: OutfitHeroineId) {
   wardrobeOpenFor.value = wardrobeOpenFor.value === heroine ? null : heroine;
 }
 
 const activeStageLabel = computed(() =>
-  isWttShown.value ? wttShownStage.value : lqqShownStage.value,
+  isWttShown.value ? wttShownStage.value : isTssShown.value ? tssShownStage.value : lqqShownStage.value,
 );
 const activeEmotion = computed(() =>
-  isWttShown.value ? props.wutiantian.情绪 : props.heroine.情绪,
+  isWttShown.value ? props.wutiantian.情绪 : isTssShown.value ? props.tansangsang.情绪 : props.heroine.情绪,
 );
 
 const lvqingqingPendingThreshold = computed(
@@ -288,6 +303,40 @@ const wttStageLine = computed(() => ({
   丰满: '这身软乎乎的肉肉都是王子殿下一口一口喂出来的，今晚也要抱恬恬睡哦。',
   超重: '脸变得圆鼓鼓的了……王子殿下别嫌恬恬变成小肥猫，摸摸恬恬好不好？',
 })[wttShownStage.value]);
+
+const TSS_STAGE_LABELS = ['傲傲傲娇', '傲傲娇娇', '傲娇娇', '傲娇娇娇'] as const;
+const TSS_METER_GRADIENT = 'linear-gradient(90deg, #6ee7b7 0%, #2dd4bf 38%, #f9a8d4 72%, #fb7185 100%)';
+
+const tssStageLine = computed(() => ({
+  傲傲傲娇: '嘶——哈！别以为抓到本小姐就赢了……喂，摸耳朵就摸耳朵，手掌那么热干嘛啦！',
+  傲傲娇娇: '喵星那间漏风的破石屋才不稀罕回去呢，哼……你手空着的话，可以借本小姐靠一会儿。',
+  傲娇娇: '手指放松点，我帮你把虎口揉开嘛——顺便声明，你的卧室以后也归本小姐管了哦。',
+  傲娇娇娇: '笨蛋老公，今天本小姐心情好，一整晚都只准抱着我睡，一步也不准跑听见没有呀！',
+})[tssShownStage.value]);
+
+const tssPendingThreshold = computed(() =>
+  props.tansangsang.融化度 >= 270 && !props.tansangsang.爱恋确认
+    ? 270
+    : props.tansangsangLockState?.milestone?.threshold ?? null,
+);
+const tssLockStatus = computed<'none' | 'waiting_prereq' | 'ready'>(() => {
+  if (props.tansangsang.融化度 >= 270 && !props.tansangsang.爱恋确认) return 'waiting_prereq';
+  return props.tansangsangLockState?.status ?? 'none';
+});
+const tssLockLabel = computed(() =>
+  tssLockStatus.value === 'waiting_prereq' ? '待确认爱恋' : '待突破',
+);
+
+const CANDY_STARS = [
+  { left: '8%', size: 9, dur: '10.5s', delay: '-1.4s', tint: 'mint' },
+  { left: '19%', size: 6, dur: '13.2s', delay: '-4.8s', tint: 'pink' },
+  { left: '31%', size: 10, dur: '11.4s', delay: '-2.6s', tint: 'mint' },
+  { left: '44%', size: 7, dur: '14.6s', delay: '-6.2s', tint: 'mint' },
+  { left: '57%', size: 8, dur: '12.0s', delay: '-3.1s', tint: 'pink' },
+  { left: '69%', size: 10, dur: '11.8s', delay: '-5.5s', tint: 'mint' },
+  { left: '81%', size: 7, dur: '13.8s', delay: '-1.9s', tint: 'pink' },
+  { left: '91%', size: 9, dur: '10.9s', delay: '-7.1s', tint: 'mint' },
+] as const;
 
 // 14 deterministic falling sakura petals confined strictly inside Wu Tiantian's stage frame.
 const PETALS = [
@@ -337,9 +386,16 @@ const PETALS = [
       @tour-close="handleTourClose"
     />
 
-    <!-- Compact dual-heroine switcher shown only when 2+ heroines are simultaneously on-stage -->
-    <div v-if="activeHeroines.length > 1" class="heroine-tabs" role="tablist" aria-label="切换在场女主">
+    <!-- Compact multi-heroine switcher shown when 2+ heroines are simultaneously on-stage -->
+    <div
+      v-if="activeHeroines.length > 1"
+      class="heroine-tabs"
+      :class="{ 'is-triple': activeHeroines.length >= 3 }"
+      role="tablist"
+      aria-label="切换在场女主"
+    >
       <button
+        v-if="lqqPresent"
         type="button"
         class="heroine-tab"
         :class="{ 'is-active-lqq': shownHeroineId === '吕青青' }"
@@ -347,17 +403,20 @@ const PETALS = [
         :aria-selected="shownHeroineId === '吕青青'"
         @click="selectedHeroine = '吕青青'"
       >
-        <span class="tab-dot tab-dot-lqq" aria-hidden="true"></span>
-        <span>吕青青</span>
+        <span class="tab-main">
+          <span class="tab-dot tab-dot-lqq" aria-hidden="true"></span>
+          <span>吕青青</span>
+          <span
+            v-if="lvqingqingLockStatus === 'ready'"
+            class="tab-pulse-gold"
+            aria-label="有待突破剧情"
+          ></span>
+        </span>
         <span class="tab-stage">{{ lqqShownStage }}</span>
-        <span
-          v-if="lvqingqingLockStatus === 'ready'"
-          class="tab-pulse-gold"
-          aria-label="有待突破剧情"
-        ></span>
       </button>
 
       <button
+        v-if="wttPresent"
         type="button"
         class="heroine-tab"
         :class="{ 'is-active-wtt': shownHeroineId === '吴恬恬' }"
@@ -365,21 +424,39 @@ const PETALS = [
         :aria-selected="shownHeroineId === '吴恬恬'"
         @click="selectedHeroine = '吴恬恬'"
       >
-        <span class="tab-dot tab-dot-wtt" aria-hidden="true"></span>
-        <span>吴恬恬</span>
+        <span class="tab-main">
+          <span class="tab-dot tab-dot-wtt" aria-hidden="true"></span>
+          <span>吴恬恬</span>
+        </span>
         <span class="tab-stage">{{ wttShownStage }}</span>
+      </button>
+
+      <button
+        v-if="tssPresent"
+        type="button"
+        class="heroine-tab"
+        :class="{ 'is-active-tss': shownHeroineId === '谭丧丧' }"
+        role="tab"
+        :aria-selected="shownHeroineId === '谭丧丧'"
+        @click="selectedHeroine = '谭丧丧'"
+      >
+        <span class="tab-main">
+          <span class="tab-dot tab-dot-tss" aria-hidden="true"></span>
+          <span>谭丧丧</span>
+        </span>
+        <span class="tab-stage">{{ tssShownStage }}</span>
       </button>
     </div>
 
-    <!-- Theme A isolated heroine stage frame: starry indigo (Lvqingqing) vs night sakura moonlight + falling petals (Wu Tiantian) -->
+    <!-- Isolated heroine stage frame: starry indigo (Lvqingqing) vs night sakura moonlight (Wu Tiantian) vs mint star-candy (Tan Sangsang) -->
     <div
       v-if="hasActiveHeroine"
       class="heroine-stage"
-      :class="isWttShown ? 'stage-wtt' : 'stage-lqq'"
+      :class="isWttShown ? 'stage-wtt' : isTssShown ? 'stage-tss' : 'stage-lqq'"
       :data-emotion="activeEmotion"
       :data-stage="activeStageLabel"
     >
-      <template v-if="!isWttShown">
+      <template v-if="!isWttShown && !isTssShown">
         <div class="aurora a1" aria-hidden="true"></div>
         <div class="aurora a2" aria-hidden="true"></div>
         <div class="aurora a3" aria-hidden="true"></div>
@@ -468,7 +545,7 @@ const PETALS = [
         </main>
       </template>
 
-      <template v-else>
+      <template v-else-if="isWttShown">
         <div class="blush-glow b1" aria-hidden="true"></div>
         <div class="blush-glow b2" aria-hidden="true"></div>
         <div class="petals" aria-hidden="true">
@@ -570,6 +647,58 @@ const PETALS = [
           <p class="card stage-line">{{ wttStageLine }}</p>
         </main>
       </template>
+
+      <template v-else>
+        <div class="mint-glow m1" aria-hidden="true"></div>
+        <div class="mint-glow m2" aria-hidden="true"></div>
+        <div class="candy-stars" aria-hidden="true">
+          <span
+            v-for="(s, idx) in CANDY_STARS"
+            :key="idx"
+            class="candy-star"
+            :class="`is-${s.tint}`"
+            :style="{
+              left: s.left,
+              width: `${s.size}px`,
+              height: `${s.size}px`,
+              animationDuration: s.dur,
+              animationDelay: s.delay,
+            }"
+          ></span>
+        </div>
+
+        <main class="stack stage-stack">
+          <div class="portrait-zone">
+            <span class="halo halo-tss" aria-hidden="true"></span>
+            <PortraitStage
+              :emotion="tansangsang.情绪"
+              :portraits="TANSANGSANG_PORTRAITS"
+              heroine-name="谭丧丧"
+              :floor-id="floorId ?? 0"
+              :chat-seed="fame.seed"
+            />
+          </div>
+
+          <ShapingMeter
+            label="融化度"
+            :hint-badge="tansangsang.爱恋确认 ? '每日冷却 -30' : undefined"
+            :stage-labels="TSS_STAGE_LABELS"
+            :fill-gradient="TSS_METER_GRADIENT"
+            :value="tansangsang.融化度"
+            :stage="tssShownStage"
+            :pending-threshold="tssPendingThreshold"
+            :lock-status="tssLockStatus"
+            :lock-label="tssLockLabel"
+          />
+
+          <div class="info-row">
+            <EmotionCard :emotion="tansangsang.情绪" />
+            <VoiceCard :voice="tansangsang.心声" />
+          </div>
+
+          <p class="card stage-line">{{ tssStageLine }}</p>
+        </main>
+      </template>
     </div>
 
     <SpecialButton
@@ -590,6 +719,7 @@ const PETALS = [
       :archive="archive"
       :shop-view="shopView"
       :wutiantian-joined="wutiantian.已入园 === true"
+      :tansangsang-joined="tansangsang.已入园 === true"
       :busy="mapBusy"
       :notice="mapNotice"
       :can-edit="canEditMap"
@@ -661,7 +791,7 @@ const PETALS = [
   --c-accent: #6ec3e8;
 }
 
-/* Dual-heroine compact pill switcher */
+/* Multi-heroine compact pill switcher (auto-adapts 2-col or 3-col) */
 .heroine-tabs {
   position: relative;
   z-index: 2;
@@ -673,6 +803,11 @@ const PETALS = [
   border-radius: 14px;
   background: rgba(11, 15, 38, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.13);
+}
+
+.heroine-tabs.is-triple {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .heroine-tab {
@@ -694,11 +829,30 @@ const PETALS = [
   transition: background 0.22s ease, border-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
 }
 
+.heroine-tabs.is-triple .heroine-tab {
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 4px;
+  font-size: 12px;
+}
+
+.tab-main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 @media (max-width: 390px) {
   .heroine-tab {
     gap: 4px;
     padding: 6px 4px;
     font-size: 11.5px;
+  }
+  .heroine-tabs.is-triple .heroine-tab {
+    padding: 5px 2px;
+    font-size: 11px;
   }
   .tab-stage {
     font-size: 9.5px;
@@ -725,6 +879,13 @@ const PETALS = [
   box-shadow: 0 4px 14px rgba(236, 72, 153, 0.3);
 }
 
+.heroine-tab.is-active-tss {
+  color: #ecfdf5;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.42), rgba(244, 114, 182, 0.22));
+  border-color: rgba(110, 231, 183, 0.6);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.28);
+}
+
 .tab-dot {
   width: 7px;
   height: 7px;
@@ -733,6 +894,7 @@ const PETALS = [
 }
 .tab-dot-lqq { background: #818cf8; box-shadow: 0 0 7px #818cf8; }
 .tab-dot-wtt { background: #f9a8d4; box-shadow: 0 0 8px #f472b6; }
+.tab-dot-tss { background: #6ee7b7; box-shadow: 0 0 8px #34d399; }
 
 .tab-stage {
   font-size: 10.5px;
@@ -750,6 +912,10 @@ const PETALS = [
 .is-active-wtt .tab-stage {
   background: rgba(54, 18, 44, 0.56);
   color: #fbcfe8;
+}
+.is-active-tss .tab-stage {
+  background: rgba(8, 46, 42, 0.62);
+  color: #a7f3d0;
 }
 
 .tab-pulse-gold {
@@ -937,6 +1103,100 @@ const PETALS = [
   0%   { transform: translateX(-7px) rotateX(0deg) rotateY(0deg); }
   50%  { transform: translateX(7px) rotateX(34deg) rotateY(40deg); }
   100% { transform: translateX(-5px) rotateX(-24deg) rotateY(72deg); }
+}
+
+/* ===== Tan Sangsang Stage: Mint Star-Candy Night (Deep Mint-Jade + Strawberry Sugar Sparkles) ===== */
+.stage-tss {
+  --c-text-primary: #effdf8;
+  --c-text-muted: rgba(209, 250, 236, 0.72);
+  --c-surface: rgba(12, 34, 38, 0.76);
+  --c-surface-strong: rgba(17, 46, 48, 0.86);
+  --c-border-glass: rgba(110, 231, 183, 0.28);
+  --c-bar-track: rgba(6, 18, 20, 0.48);
+  --c-primary: #34d399;
+  --c-accent: var(--c-accent-raw);
+  --shadow-tint: 0%;
+
+  border: 1px solid rgba(110, 231, 183, 0.38);
+  background:
+    radial-gradient(circle at 50% -6%, rgba(167, 243, 208, 0.18), transparent 56%),
+    radial-gradient(circle at 14% 24%, rgba(16, 185, 129, 0.22), transparent 46%),
+    radial-gradient(circle at 86% 84%, rgba(251, 113, 133, 0.18), transparent 48%),
+    linear-gradient(165deg, #102a2c 0%, #0b1b24 52%, #191830 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.22),
+    0 0 26px rgba(52, 211, 153, 0.18);
+  color: var(--c-text-primary);
+}
+
+.stage-tss :deep(.card) {
+  box-shadow: 0 6px 18px rgba(4, 16, 18, 0.36);
+}
+
+.stage-tss :deep(.portrait-frame) {
+  border-color: color-mix(in srgb, var(--c-accent) 42%, rgba(110, 231, 183, 0.56));
+  background: radial-gradient(circle at 50% 22%, rgba(167, 243, 208, 0.2), rgba(11, 29, 34, 0.88) 76%);
+  box-shadow:
+    0 10px 28px rgba(4, 16, 18, 0.52),
+    0 0 24px rgba(52, 211, 153, 0.24);
+}
+
+.mint-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(56px);
+  pointer-events: none;
+}
+.mint-glow.m1 {
+  top: -18%;
+  left: -10%;
+  width: 56%;
+  height: 50%;
+  background: rgba(52, 211, 153, 0.3);
+  animation: blush-drift 17s ease-in-out infinite alternate;
+}
+.mint-glow.m2 {
+  bottom: -20%;
+  right: -12%;
+  width: 52%;
+  height: 48%;
+  background: rgba(251, 113, 133, 0.22);
+  animation: blush-drift 21s ease-in-out infinite alternate-reverse;
+}
+
+.candy-stars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.candy-star {
+  position: absolute;
+  bottom: -14px;
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+  opacity: 0;
+  animation: candy-star-rise linear infinite;
+}
+.candy-star.is-mint {
+  background: #a7f3d0;
+  box-shadow: 0 0 8px rgba(110, 231, 183, 0.72);
+}
+.candy-star.is-pink {
+  background: #fda4af;
+  box-shadow: 0 0 8px rgba(251, 113, 133, 0.7);
+}
+@keyframes candy-star-rise {
+  0%   { transform: translateY(0) rotate(0deg) scale(0.8); opacity: 0; }
+  14%  { opacity: 0.85; }
+  80%  { opacity: 0.55; }
+  100% { transform: translateY(-560px) rotate(140deg) scale(1.1); opacity: 0; }
+}
+
+.halo-tss {
+  opacity: 0.55;
+  filter: blur(20px);
 }
 
 /* Portrait stage & conic halo */

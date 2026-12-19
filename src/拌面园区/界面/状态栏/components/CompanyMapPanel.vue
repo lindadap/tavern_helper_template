@@ -2,8 +2,11 @@
 import { computed, ref, watch } from 'vue';
 import {
   DEFAULT_LOCATION,
+  isAwayLocation,
   isCityLocation,
   isCompanyLocation,
+  isMeowLocation,
+  ROSTER_SOFT_CAP,
   type CompanyLocation,
   type MapLocation,
   type RosterMember,
@@ -23,6 +26,7 @@ import type { OutfitHeroineId, ResolvedShopView } from '../../../shop-catalog';
 import DispatchDialog from './DispatchDialog.vue';
 import ShopDialog from './ShopDialog.vue';
 import CityMapView from './CityMapView.vue';
+import MeowMapView from './MeowMapView.vue';
 import { getHeroineChibi } from '../heroine-chibi-art';
 
 const props = defineProps<{
@@ -35,6 +39,7 @@ const props = defineProps<{
   archive: RosterArchiveMap;
   shopView: ResolvedShopView;
   wutiantianJoined: boolean;
+  tansangsangJoined?: boolean;
   busy: boolean;
   notice: string;
   canEdit: boolean;
@@ -44,7 +49,14 @@ const emit = defineEmits<{
   'start-battle': [payload: { fighterInput: string; opponent: RolledHeteromorph }];
   'dispatch-out': [payload: { assignments: DispatchAssignment[]; note: string }];
   'dispatch-recall': [payload: { names: string[]; note: string }];
-  'map-travel': [payload: { destination: MapLocation; companionIds: string[]; reasonInput: string }];
+  'map-travel': [
+    payload: {
+      destination: MapLocation;
+      companionIds: string[];
+      reasonInput: string;
+      captureNewHeteromorph?: boolean;
+    },
+  ];
   'shop-order': [payload: { itemIds: string[]; reasonInput: string }];
   'equip-outfit': [payload: { heroine: OutfitHeroineId; outfitId: string | null }];
 }>();
@@ -53,7 +65,13 @@ function resolveInitialSelected(loc: string): CompanyLocation {
   return isCompanyLocation(loc) ? loc : DEFAULT_LOCATION;
 }
 
-const mapView = ref<'park' | 'city'>(isCityLocation(props.playerLocation) ? 'city' : 'park');
+const mapView = ref<'park' | 'city' | 'meow'>(
+  isMeowLocation(props.playerLocation)
+    ? 'meow'
+    : isCityLocation(props.playerLocation)
+      ? 'city'
+      : 'park',
+);
 const selectedId = ref<CompanyLocation>(resolveInitialSelected(props.playerLocation));
 
 watch(
@@ -61,6 +79,8 @@ watch(
   next => {
     if (isCompanyLocation(next)) {
       selectedId.value = next;
+    } else if (isMeowLocation(next)) {
+      mapView.value = 'meow';
     } else if (isCityLocation(next)) {
       mapView.value = 'city';
     }
@@ -82,6 +102,10 @@ const selectedRoom = computed(() => COMPANY_ROOM_MAP[selectedId.value]);
 const selectedOccupants = computed(() => occupantsByRoom.value[selectedId.value] ?? []);
 const playerAtSelected = computed(() => props.playerLocation === selectedId.value);
 const playerInCity = computed(() => isCityLocation(props.playerLocation));
+const playerInMeow = computed(() => isMeowLocation(props.playerLocation));
+const playerAway = computed(() => isAwayLocation(props.playerLocation));
+const rosterCount = computed(() => Object.keys(props.roster).length);
+const rosterSlotsLeft = computed(() => Math.max(0, ROSTER_SOFT_CAP - rosterCount.value));
 const isArenaSelected = computed(() => selectedId.value === '训练场/斗兽场');
 const isOfficeSelected = computed(() => selectedId.value === '老板办公室');
 const isWorkAreaSelected = computed(() => selectedId.value === '办公区');
@@ -101,16 +125,16 @@ const resolvedHeroines = computed<HeroineMapEntry[]>(() =>
       ],
 );
 
-// All characters currently outside the park with the player (forced to return together on return-to-park).
-const cityOutingParty = computed(() => {
+// All characters currently outside the park (city or Meow Planet) with the player (forced to return together on return-to-park).
+const awayOutingParty = computed(() => {
   const list: Array<{ id: string; name: string; colorHex: string }> = [];
   for (const h of resolvedHeroines.value) {
-    if (isCityLocation(h.location)) {
+    if (isAwayLocation(h.location)) {
       list.push({ id: `heroine:${h.id}`, name: h.name, colorHex: h.colorHex });
     }
   }
   for (const [name, member] of Object.entries(props.roster)) {
-    if (isCityLocation(member.位置)) {
+    if (isAwayLocation(member.位置)) {
       list.push({ id: `roster:${name}`, name, colorHex: resolveImpressionColorHex(member.印象颜色) });
     }
   }
@@ -166,6 +190,7 @@ const fighterCandidates = computed(() => [
 
 const parkSelectedCompanions = ref<string[]>([]);
 const parkMoveActionInput = ref('');
+const parkReturnCaptureMeow = ref(true);
 
 function openBattleDialog() {
   if (props.busy || !props.canEdit) return;
@@ -191,6 +216,7 @@ function openParkMoveDialog() {
   tourInlineMode.value = 'none';
   parkSelectedCompanions.value = [];
   parkMoveActionInput.value = '';
+  parkReturnCaptureMeow.value = rosterSlotsLeft.value > 0;
   if (parkMoveDialog.value?.open) parkMoveDialog.value.close();
   parkMoveDialog.value?.showModal();
 }
@@ -213,13 +239,19 @@ function submitParkMove() {
   if (tourInlineMode.value !== 'none') return;
   if (props.busy || !props.canEdit) return;
   const destination = selectedId.value;
-  // Returning from city always brings all city outing companions home together (zero uncheck).
-  const companionIds = playerInCity.value
-    ? cityOutingParty.value.map(c => c.id)
+  // Returning from city or Meow Planet always brings all away companions home together (zero uncheck).
+  const companionIds = playerAway.value
+    ? awayOutingParty.value.map(c => c.id)
     : [...parkSelectedCompanions.value];
   const reasonInput = parkMoveActionInput.value.trim();
+  const captureFlag = playerInMeow.value ? rosterSlotsLeft.value > 0 && parkReturnCaptureMeow.value : undefined;
   closeParkMoveDialog();
-  emit('map-travel', { destination, companionIds, reasonInput });
+  emit('map-travel', {
+    destination,
+    companionIds,
+    reasonInput,
+    captureNewHeteromorph: captureFlag,
+  });
 }
 
 function closeTourPreviews() {
@@ -270,7 +302,7 @@ defineExpose({
   openDispatchDialog,
   openShopDialog,
   getMapView: () => mapView.value,
-  setMapView: (view: 'park' | 'city') => {
+  setMapView: (view: 'park' | 'city' | 'meow') => {
     mapView.value = view;
   },
   selectRoom,
@@ -377,7 +409,9 @@ function iconPaths(icon: RoomIconKey): string[] {
           <path d="M9 4v14" />
           <path d="M15 6v14" />
         </svg>
-        <span class="map-title">{{ mapView === 'park' ? '园区平面图' : '城市大地图' }}</span>
+        <span class="map-title">
+          {{ mapView === 'park' ? '园区平面图' : mapView === 'city' ? '城市大地图' : '喵星地图' }}
+        </span>
       </div>
 
       <div class="view-switch" role="tablist" aria-label="地图视图切换">
@@ -403,13 +437,32 @@ function iconPaths(icon: RoomIconKey): string[] {
           城市大地图
           <span v-if="dispatchedCount > 0" class="tab-badge">{{ dispatchedCount }}</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          class="view-tab view-tab-meow"
+          :class="{ 'is-active': mapView === 'meow' }"
+          :aria-selected="mapView === 'meow'"
+          data-tour="meow-map-tab"
+          @click="mapView = 'meow'"
+        >
+          喵星地图
+        </button>
       </div>
     </div>
 
     <template v-if="mapView === 'park'">
-      <div v-if="playerInCity" class="away-banner">
-        <span>当前位于城外 · {{ playerLocation }}（点击房间可带全员返回园区）</span>
-        <button type="button" class="away-jump-btn" @click="mapView = 'city'">回大地图</button>
+      <div v-if="playerAway" class="away-banner" :class="{ 'is-meow-away': playerInMeow }">
+        <span>
+          {{
+            playerInMeow
+              ? `当前位于${playerLocation}（点击房间可开传送门带全员返园）`
+              : `当前位于城外 · ${playerLocation}（点击房间可带全员返回园区）`
+          }}
+        </span>
+        <button type="button" class="away-jump-btn" @click="mapView = playerInMeow ? 'meow' : 'city'">
+          {{ playerInMeow ? '回喵星地图' : '回大地图' }}
+        </button>
       </div>
 
       <div class="floor-stack" data-tour="park-map">
@@ -431,7 +484,8 @@ function iconPaths(icon: RoomIconKey): string[] {
                 'is-together': hasPlayer(room.id) && hasNpc(room.id),
                 'has-image': Boolean(room.imageUrl),
                 'has-chibi-1': chibiOccupantsIn(room.id).length === 1,
-                'has-chibi-2': chibiOccupantsIn(room.id).length >= 2,
+                'has-chibi-2': chibiOccupantsIn(room.id).length === 2,
+                'has-chibi-3': chibiOccupantsIn(room.id).length >= 3,
                 'is-arena-room': room.id === '训练场/斗兽场',
                 'is-training-room': room.id === '调教室',
               }"
@@ -468,7 +522,7 @@ function iconPaths(icon: RoomIconKey): string[] {
                   v-for="chibi in chibiOccupantsIn(room.id)"
                   :key="chibi.id"
                   class="chibi-token"
-                  :class="chibi.name === '吴恬恬' ? 'is-wtt' : 'is-lqq'"
+                  :class="chibi.name === '吴恬恬' ? 'is-wtt' : chibi.name === '谭丧丧' ? 'is-tss' : 'is-lqq'"
                   :title="chibi.name"
                 >
                   <img
@@ -543,7 +597,7 @@ function iconPaths(icon: RoomIconKey): string[] {
                 :disabled="busy || !canEdit"
                 @click="openParkMoveDialog"
               >
-                {{ playerInCity ? '返回此室' : '前往' }}
+                {{ playerAway ? '返回此室' : '前往' }}
               </button>
               <button
                 type="button"
@@ -563,7 +617,7 @@ function iconPaths(icon: RoomIconKey): string[] {
                 :disabled="busy || !canEdit"
                 @click="openParkMoveDialog"
               >
-                {{ playerInCity ? '返回此室' : '前往' }}
+                {{ playerAway ? '返回此室' : '前往' }}
               </button>
               <button
                 type="button"
@@ -598,7 +652,7 @@ function iconPaths(icon: RoomIconKey): string[] {
                   ? '当前在此'
                   : busy
                     ? '移动中…'
-                    : playerInCity
+                    : playerAway
                       ? '返回此室'
                       : '前往此处'
               }}
@@ -609,12 +663,26 @@ function iconPaths(icon: RoomIconKey): string[] {
     </template>
 
     <CityMapView
-      v-else
+      v-else-if="mapView === 'city'"
       :player-location="playerLocation"
       :heroine-location="heroineLocation"
       :heroine-entries="resolvedHeroines"
       :roster="roster"
       :archive="archive"
+      :busy="busy"
+      :can-edit="canEdit"
+      :notice="notice"
+      @map-travel="$emit('map-travel', $event)"
+      @return-park-tab="mapView = 'park'"
+    />
+
+    <MeowMapView
+      v-else
+      :player-location="playerLocation"
+      :heroine-location="heroineLocation"
+      :heroine-entries="resolvedHeroines"
+      :roster="roster"
+      :tansangsang-joined="tansangsangJoined"
       :busy="busy"
       :can-edit="canEdit"
       :notice="notice"
@@ -653,13 +721,25 @@ function iconPaths(icon: RoomIconKey): string[] {
     >
       <form method="dialog" @submit.prevent="submitParkMove">
         <h3 id="park-move-title">
-          {{ playerInCity ? `返回园区 · ${selectedRoom.shortTitle}` : `前往 ${selectedRoom.shortTitle}` }}
+          {{
+            playerInMeow
+              ? `传送门返回园区 · ${selectedRoom.shortTitle}`
+              : playerInCity
+                ? `返回园区 · ${selectedRoom.shortTitle}`
+                : `前往 ${selectedRoom.shortTitle}`
+          }}
         </h3>
 
         <div class="opponent-box">
           <div class="opponent-head">
             <span class="opponent-tag">
-              {{ playerInCity ? `从城外「${playerLocation}」返回` : `目的地 · ${selectedRoom.floor} ${selectedRoom.shortTitle}` }}
+              {{
+                playerInMeow
+                  ? `离开「${playerLocation}」返回园区`
+                  : playerInCity
+                    ? `从城外「${playerLocation}」返回`
+                    : `目的地 · ${selectedRoom.floor} ${selectedRoom.shortTitle}`
+              }}
             </span>
           </div>
           <p class="opponent-line">
@@ -667,16 +747,28 @@ function iconPaths(icon: RoomIconKey): string[] {
           </p>
         </div>
 
-        <!-- Returning from city: mandatory full-party bring-home (never leaves anyone stranded outside) -->
-        <div v-if="playerInCity" class="park-return-box">
+        <!-- Returning from city or Meow Planet: mandatory full-party bring-home (never leaves anyone stranded outside) -->
+        <div v-if="playerAway" class="park-return-box">
           <span class="fighter-label">随行返园人员（默认全员一起回园）</span>
-          <div v-if="cityOutingParty.length > 0" class="quick-fighters">
-            <span v-for="member in cityOutingParty" :key="member.id" class="locked-party-pill">
+          <div v-if="awayOutingParty.length > 0" class="quick-fighters">
+            <span v-for="member in awayOutingParty" :key="member.id" class="locked-party-pill">
               <i class="comp-dot" :style="{ background: member.colorHex }" aria-hidden="true"></i>
               {{ member.name }}
             </span>
           </div>
-          <p v-else class="park-move-hint">本次为独自出城，将直接返回 {{ selectedRoom.shortTitle }}。</p>
+          <p v-else class="park-move-hint">
+            {{ playerInMeow ? `本次为独自前往喵星，将经传送门直接返回 ${selectedRoom.shortTitle}。` : `本次为独自出城，将直接返回 ${selectedRoom.shortTitle}。` }}
+          </p>
+
+          <div v-if="playerInMeow" class="meow-capture-strip">
+            <label v-if="rosterSlotsLeft > 0" class="meow-capture-label">
+              <input v-model="parkReturnCaptureMeow" type="checkbox" />
+              <span>将本次在喵星带回的新异种娘写入园区名册（名册 {{ rosterCount }}/{{ ROSTER_SOFT_CAP }}）</span>
+            </label>
+            <p v-else class="park-move-hint">
+              园区名册已满（{{ ROSTER_SOFT_CAP }}/{{ ROSTER_SOFT_CAP }}），返园后可先在 3F 外派空出名额。
+            </p>
+          </div>
         </div>
 
         <!-- Park-internal private bring-along picker -->
@@ -710,7 +802,7 @@ function iconPaths(icon: RoomIconKey): string[] {
         </div>
 
         <label class="fighter-label" for="park-move-input">
-          {{ playerInCity ? '返回园区前因与路上行动' : '把你想做的自由行动填进去' }}
+          {{ playerAway ? '返回园区前因与路上行动' : '把你想做的自由行动填进去' }}
         </label>
         <textarea
           id="park-move-input"
@@ -718,16 +810,18 @@ function iconPaths(icon: RoomIconKey): string[] {
           rows="3"
           class="fighter-input"
           :placeholder="
-            playerInCity
-              ? '写下结束外出回到园区的前因与互动，比如“拎着点心盒和大家一起回园区休息”。'
-              : '写下你单独带选中的角色过去想做什么，你会和选中的角色一起前往该处。'
+            playerInMeow
+              ? '写下把刚喂饱变乖的新猫娘和同伴一起带回园区的前因与互动。'
+              : playerInCity
+                ? '写下结束外出回到园区的前因与互动，比如“拎着点心盒和大家一起回园区休息”。'
+                : '写下你单独带选中的角色过去想做什么，你会和选中的角色一起前往该处。'
           "
         ></textarea>
 
         <div class="dialog-choices">
           <button type="button" class="dialog-btn dialog-cancel" @click="closeParkMoveDialog">取消</button>
           <button type="submit" class="dialog-btn dialog-confirm">
-            {{ playerInCity ? '确认返回园区' : '确认前往' }}
+            {{ playerInMeow ? '开传送门返园' : playerInCity ? '确认返回园区' : '确认前往' }}
           </button>
         </div>
       </form>
@@ -862,6 +956,44 @@ function iconPaths(icon: RoomIconKey): string[] {
 .view-tab.is-active {
   background: linear-gradient(100deg, var(--c-primary), var(--c-stage));
   color: #ffffff;
+}
+
+.view-tab-meow.is-active {
+  background: linear-gradient(100deg, #7c3aed, #a855f7);
+  color: #ffffff;
+}
+
+.away-banner.is-meow-away {
+  border-color: rgba(192, 132, 252, 0.52);
+  background: rgba(124, 58, 237, 0.18);
+}
+
+.meow-capture-strip {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(192, 132, 252, 0.34);
+}
+
+.meow-capture-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #f3e8ff;
+  cursor: pointer;
+}
+
+.meow-capture-label input {
+  margin-top: 2px;
+  accent-color: #a855f7;
+}
+
+@media (max-width: 390px) {
+  .view-tab {
+    padding: 4px 7px;
+    font-size: 10.5px;
+  }
 }
 
 .tab-badge {
@@ -1020,12 +1152,20 @@ function iconPaths(icon: RoomIconKey): string[] {
   padding-right: 70px;
 }
 
+.room-tile.has-chibi-3 .tile-occupants {
+  padding-right: 92px;
+}
+
 .cols-3 .room-tile.has-chibi-1 .tile-occupants {
   padding-right: 32px;
 }
 
 .cols-3 .room-tile.has-chibi-2 .tile-occupants {
   padding-right: 52px;
+}
+
+.cols-3 .room-tile.has-chibi-3 .tile-occupants {
+  padding-right: 68px;
 }
 
 .tile-chibi-stage {
@@ -1072,12 +1212,28 @@ function iconPaths(icon: RoomIconKey): string[] {
     drop-shadow(0 0 7px rgba(249, 168, 212, 0.55));
 }
 
+.chibi-token.is-tss .chibi-sprite {
+  animation-duration: 3.45s;
+  animation-delay: -0.55s;
+  filter:
+    drop-shadow(0 3px 6px rgba(4, 22, 18, 0.85))
+    drop-shadow(0 0 7px rgba(110, 231, 183, 0.58));
+}
+
 .cols-3 .chibi-sprite {
   height: 42px;
 }
 
+.cols-3 .room-tile.has-chibi-3 .chibi-sprite {
+  height: 36px;
+}
+
 .cols-3 .chibi-token + .chibi-token {
   margin-left: -8px;
+}
+
+.cols-3 .room-tile.has-chibi-3 .chibi-token + .chibi-token {
+  margin-left: -10px;
 }
 
 .room-tile:hover .chibi-token {

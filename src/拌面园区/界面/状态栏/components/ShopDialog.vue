@@ -157,6 +157,8 @@ function categoryBadgeClass(cat: ShopCategory): string {
   switch (cat) {
     case '专属换装':
       return 'cat-outfit';
+    case '个人装备':
+      return 'cat-personal';
     case '斗兽场机关':
       return 'cat-arena';
     case '专属防护':
@@ -310,6 +312,11 @@ defineExpose({ open, openTourPreview, cycleTourCategory, close });
                 <path d="M12 4a2 2 0 1 1 2 2l5.5 3.6a1.4 1.4 0 0 1-.8 2.6H5.3a1.4 1.4 0 0 1-.8-2.6L10 6" />
                 <path d="M5 17h14" />
               </svg>
+              <svg v-else-if="item.category === '个人装备'" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="7" />
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+              </svg>
               <svg v-else-if="item.category === '斗兽场机关'" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M13 2L4 14h7l-1 8 10-12h-7l0-8Z" />
               </svg>
@@ -424,6 +431,15 @@ defineExpose({ open, openTourPreview, cycleTourCategory, close });
                 class="item-thumb-img"
                 @error="onImageError(entry.spec.id)"
               />
+              <svg v-else-if="entry.spec.category === '专属换装'" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4a2 2 0 1 1 2 2l5.5 3.6a1.4 1.4 0 0 1-.8 2.6H5.3a1.4 1.4 0 0 1-.8-2.6L10 6" />
+                <path d="M5 17h14" />
+              </svg>
+              <svg v-else-if="entry.spec.category === '个人装备'" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="7" />
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+              </svg>
               <svg v-else-if="entry.spec.category === '斗兽场机关'" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M13 2L4 14h7l-1 8 10-12h-7l0-8Z" />
               </svg>
@@ -508,16 +524,30 @@ defineExpose({ open, openTourPreview, cycleTourCategory, close });
 }
 
 .shop-dialog.is-tour-inline .dialog-shell {
+  height: auto;
   max-height: 360px;
+  overflow-y: auto;
+}
+
+.shop-dialog.is-tour-inline .mode-body {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.shop-dialog.is-tour-inline .item-list {
+  flex: 0 0 auto;
+  max-height: 210px;
 }
 
 .dialog-shell {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 15px 14px 14px;
+  gap: 8px;
+  padding: 14px 14px 13px;
+  height: min(88vh, 690px);
   max-height: min(88vh, 690px);
-  overflow-y: auto;
+  overflow: hidden;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.36) rgba(15, 23, 42, 0.38);
 }
@@ -662,9 +692,12 @@ defineExpose({ open, openTourPreview, cycleTourCategory, close });
 }
 
 .mode-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
 }
 
 .cat-row {
@@ -724,10 +757,11 @@ defineExpose({ open, openTourPreview, cycleTourCategory, close });
 }
 
 .item-list {
+  flex: 1 1 auto;
+  min-height: 120px;
   display: flex;
   flex-direction: column;
   gap: 7px;
-  max-height: 310px;
   overflow-y: auto;
   padding-right: 4px;
   scrollbar-width: thin;
@@ -911,6 +945,7 @@ defineExpose({ open, openTourPreview, cycleTourCategory, close });
 }
 
 .cat-outfit { background: rgba(190, 24, 93, 0.28); color: #fce7f3; border-color: rgba(244, 114, 182, 0.46); }
+.cat-personal { background: rgba(79, 70, 229, 0.3); color: #e0e7ff; border-color: rgba(165, 180, 252, 0.48); }
 .cat-arena { background: rgba(185, 28, 28, 0.26); color: #fecaca; border-color: rgba(248, 113, 113, 0.4); }
 .cat-gear { background: rgba(14, 116, 144, 0.28); color: #bae6fd; border-color: rgba(56, 189, 248, 0.4); }
 .cat-toy { background: rgba(157, 23, 77, 0.28); color: #fbcfe8; border-color: rgba(244, 114, 182, 0.4); }

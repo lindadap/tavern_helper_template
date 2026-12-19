@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { isCityLocation, type MapLocation, type RosterMember } from '../../../schema';
+import { isAwayLocation, isCityLocation, type MapLocation, type RosterMember } from '../../../schema';
 import {
   CITY_MAP_BG_URL,
   DISPATCH_JOBS,
@@ -89,10 +89,10 @@ const companionOptions = computed<CompanionOption[]>(() => {
 });
 
 const currentCityParty = computed(() =>
-  companionOptions.value.filter(opt => isCityLocation(opt.location)),
+  companionOptions.value.filter(opt => isAwayLocation(opt.location)),
 );
 
-const isPlayerInPark = computed(() => !isCityLocation(props.playerLocation));
+const isPlayerInPark = computed(() => !isAwayLocation(props.playerLocation));
 
 const activeStationed = computed(() => {
   if (!activeJob.value) return [];

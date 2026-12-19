@@ -7,14 +7,63 @@ import {
   type CityLocation,
   type DispatchFitTier,
 } from './dispatch-jobs';
+import {
+  hasMeowLocationPrefix,
+  isMeowLocation,
+  MEOW_LOCATION_PREFIX,
+  MEOW_LOCATIONS,
+  normalizeMeowLocation,
+  type MeowLocation,
+} from './meow-planet';
 
-export { CITY_LOCATIONS, DISPATCH_FIT_TIERS, isCityLocation, normalizeCityLocation };
-export type { CityLocation, DispatchFitTier };
+export {
+  CITY_LOCATIONS,
+  DISPATCH_FIT_TIERS,
+  hasMeowLocationPrefix,
+  isCityLocation,
+  isMeowLocation,
+  MEOW_LOCATION_PREFIX,
+  MEOW_LOCATIONS,
+  normalizeCityLocation,
+  normalizeMeowLocation,
+};
+export type { CityLocation, DispatchFitTier, MeowLocation };
 
 export const EMOTIONS = ['平静', '开心', '发情', '沉溺快感', '生气', '暴怒', '委屈', '无语', '害羞'] as const;
 export const WUTIANTIAN_EMOTIONS = ['平静', '开心', '发情', '生气', '吃醋', '委屈', '害羞'] as const;
 export type WutiantianEmotion = (typeof WUTIANTIAN_EMOTIONS)[number];
-export const ALL_EMOTIONS = ['平静', '开心', '发情', '沉溺快感', '生气', '暴怒', '吃醋', '委屈', '无语', '害羞'] as const;
+export const TANSANGSANG_EMOTIONS = [
+  '平静',
+  '开心',
+  '得意坏笑',
+  '害羞',
+  '傲娇',
+  '生气',
+  '委屈',
+  '发情',
+  '得意忘形',
+  '挑衅',
+  '沉溺快感',
+  '深爱依恋',
+] as const;
+export type TansangsangEmotion = (typeof TANSANGSANG_EMOTIONS)[number];
+export const ALL_EMOTIONS = [
+  '平静',
+  '开心',
+  '得意坏笑',
+  '害羞',
+  '傲娇',
+  '生气',
+  '暴怒',
+  '吃醋',
+  '委屈',
+  '无语',
+  '发情',
+  '得意忘形',
+  '挑衅',
+  '沉溺快感',
+  '深爱依恋',
+] as const;
 export type AnyEmotion = (typeof ALL_EMOTIONS)[number];
 
 export function normalizeWutiantianEmotion(raw: unknown): WutiantianEmotion {
@@ -25,6 +74,21 @@ export function normalizeWutiantianEmotion(raw: unknown): WutiantianEmotion {
   if (val === '沉溺快感') return '发情';
   if (val === '暴怒') return '生气';
   if (val === '无语') return '委屈';
+  return '委屈';
+}
+
+export function normalizeTansangsangEmotion(raw: unknown): TansangsangEmotion {
+  const val = String(raw ?? '').trim();
+  if ((TANSANGSANG_EMOTIONS as readonly string[]).includes(val)) {
+    return val as TansangsangEmotion;
+  }
+  if (val === '暴怒') return '生气';
+  if (val === '无语') return '傲娇';
+  if (val === '吃醋') return '委屈';
+  if (val === '得意') return '得意坏笑';
+  if (val === '嚣张') return '挑衅';
+  if (val === '深爱' || val === '依恋' || val === '撒娇') return '深爱依恋';
+  if (val === '高潮') return '沉溺快感';
   return '委屈';
 }
 
@@ -44,14 +108,42 @@ export const COMPANY_LOCATIONS = [
 
 export type CompanyLocation = (typeof COMPANY_LOCATIONS)[number];
 
-export const ALL_MAP_LOCATIONS = [...COMPANY_LOCATIONS, ...CITY_LOCATIONS] as const;
-export type MapLocation = CompanyLocation | CityLocation;
+export const ALL_MAP_LOCATIONS = [...COMPANY_LOCATIONS, ...CITY_LOCATIONS, ...MEOW_LOCATIONS] as const;
+export type MapLocation = CompanyLocation | CityLocation | MeowLocation;
 
 export const DEFAULT_LOCATION: CompanyLocation = '训练场/斗兽场';
 export const LVQINGQING_COMBAT_POWER = 75;
 export const WUTIANTIAN_COMBAT_POWER = 65;
+export const TANSANGSANG_COMBAT_POWER = 52;
+export const TANSANGSANG_DAILY_COOLING = 30;
+export const TANSANGSANG_CONFIRMED_FLOOR = 90;
 export const ROSTER_SOFT_CAP = 8;
 export const BATTLE_IDLE_SHUTOFF_TURNS = 3;
+
+export const TANSANGSANG_STAGES = ['傲傲傲娇', '傲傲娇娇', '傲娇娇', '傲娇娇娇'] as const;
+export type TansangsangStage = (typeof TANSANGSANG_STAGES)[number];
+
+export function tansangsangStageOf(value: number, confirmed = false): TansangsangStage {
+  return value < 90 ? '傲傲傲娇' : value < 180 ? '傲傲娇娇' : value < 270 || !confirmed ? '傲娇娇' : '傲娇娇娇';
+}
+
+/**
+ * Natural cooling for Tan Sangsang's sugar-tiger melting meter:
+ * - Only activates AFTER love confirmation (`confirmed === true`).
+ * - Every calendar day advance cools melting by 30 points, with a hard floor at 90 (stage 2: 傲傲娇娇)
+ *   so she only gets playfully pouty and NEVER drops back into stage 1 (傲傲傲娇).
+ */
+export function settleTansangsangMelting(
+  currentMelting: number,
+  daysElapsed: number,
+  confirmed = false,
+): number {
+  const base = Math.max(0, Math.min(300, Number.isFinite(currentMelting) ? Math.round(currentMelting) : 20));
+  if (!confirmed) return base;
+  const steps = Math.max(0, Math.floor(Number.isFinite(daysElapsed) ? daysElapsed : 0));
+  const cooled = base - steps * TANSANGSANG_DAILY_COOLING;
+  return Math.max(TANSANGSANG_CONFIRMED_FLOOR, Math.min(300, cooled));
+}
 
 export const NUTRITION_STAGES = ['初始', '纤细', '匀称', '丰满', '超重'] as const;
 export type NutritionStage = (typeof NUTRITION_STAGES)[number];
@@ -255,6 +347,74 @@ export const WUTIANTIAN_LOCATION_WEIGHTS = {
   },
 } as const satisfies Record<ScheduleBucket, Record<CompanyLocation, number>>;
 
+// Tan Sangsang loves sweets and claiming cozy territory; early she sulks in dorm/lounge/dining, later she crowds into boss's office & bedroom.
+export const TANSANGSANG_LOCATION_WEIGHTS = {
+  early: {
+    上午: {
+      异种娘宿舍: 30,
+      办公区: 25,
+      餐厅: 25,
+      '训练场/斗兽场': 5,
+      老板办公室: 5,
+      老板卧室: 5,
+      医疗室: 5,
+      调教室: 0,
+    },
+    中午: {
+      餐厅: 40,
+      办公区: 25,
+      异种娘宿舍: 15,
+      老板办公室: 10,
+      老板卧室: 5,
+      '训练场/斗兽场': 0,
+      医疗室: 5,
+      调教室: 0,
+    },
+    黄昏: {
+      异种娘宿舍: 30,
+      餐厅: 30,
+      办公区: 20,
+      老板卧室: 10,
+      老板办公室: 5,
+      '训练场/斗兽场': 0,
+      医疗室: 5,
+      调教室: 0,
+    },
+  },
+  late: {
+    上午: {
+      老板卧室: 30,
+      老板办公室: 25,
+      餐厅: 20,
+      办公区: 15,
+      异种娘宿舍: 5,
+      医疗室: 5,
+      '训练场/斗兽场': 0,
+      调教室: 0,
+    },
+    中午: {
+      餐厅: 30,
+      老板办公室: 25,
+      老板卧室: 20,
+      办公区: 15,
+      异种娘宿舍: 5,
+      医疗室: 5,
+      '训练场/斗兽场': 0,
+      调教室: 0,
+    },
+    黄昏: {
+      老板卧室: 35,
+      餐厅: 25,
+      老板办公室: 20,
+      办公区: 10,
+      异种娘宿舍: 5,
+      医疗室: 5,
+      '训练场/斗兽场': 0,
+      调教室: 0,
+    },
+  },
+} as const satisfies Record<'early' | 'late', Record<ScheduleBucket, Record<CompanyLocation, number>>>;
+
 // Common park heteromorph NPCs NEVER auto-enter 老板办公室, 老板卧室, or 调教室.
 export const NPC_LOCATION_WEIGHTS = {
   上午: {
@@ -293,8 +453,12 @@ export function isCompanyLocation(value: string): value is CompanyLocation {
   return (COMPANY_LOCATIONS as readonly string[]).includes(value);
 }
 
+export function isAwayLocation(value: string): boolean {
+  return isCityLocation(value) || isMeowLocation(value);
+}
+
 export function isMapLocation(value: string): value is MapLocation {
-  return isCompanyLocation(value) || isCityLocation(value);
+  return isCompanyLocation(value) || isCityLocation(value) || isMeowLocation(value);
 }
 
 export function normalizeLocation(raw: string): CompanyLocation {
@@ -326,6 +490,8 @@ export function normalizeMapLocation(raw: string): MapLocation {
   if (isCompanyLocation(trimmed)) return trimmed;
   const city = normalizeCityLocation(trimmed);
   if (city) return city;
+  const meow = normalizeMeowLocation(trimmed);
+  if (meow) return meow;
   return normalizeLocation(trimmed);
 }
 
@@ -364,6 +530,16 @@ export function pickWutiantianLocation(
   return pickFromWeights(WUTIANTIAN_LOCATION_WEIGHTS[bucket], rng, '异种娘宿舍');
 }
 
+export function pickTansangsangLocation(
+  stage: string,
+  slot: TimeSlot = '上午',
+  rng: () => number = Math.random,
+): CompanyLocation {
+  const phase = stage === '傲娇娇' || stage === '傲娇娇娇' ? 'late' : 'early';
+  const bucket = toScheduleBucket(slot);
+  return pickFromWeights(TANSANGSANG_LOCATION_WEIGHTS[phase][bucket], rng, '异种娘宿舍');
+}
+
 export function pickNpcLocation(
   slot: TimeSlot = '上午',
   rng: () => number = Math.random,
@@ -386,6 +562,7 @@ export function trustStageOf(value: number) {
 
 const mapLocationField = z.string().transform(normalizeMapLocation).prefault(DEFAULT_LOCATION);
 const wutiantianLocationField = z.string().transform(normalizeMapLocation).prefault('医疗室');
+const tansangsangLocationField = z.string().transform(normalizeMapLocation).prefault('异种娘宿舍');
 const rosterLocationField = z.string().transform(normalizeMapLocation).prefault('调教室');
 const optionalFitTierField = z
   .enum(['', ...DISPATCH_FIT_TIERS])
@@ -484,6 +661,20 @@ export const Schema = z.object({
   }).prefault({}).transform(data => ({
     ...data,
     在场: data.已入园 ? data.在场 : false,
+  })),
+  谭丧丧: z.object({
+    已入园: z.boolean().prefault(false),
+    融化度: z.coerce.number().transform(v => Math.max(0, Math.min(300, Math.round(v)))).prefault(20),
+    爱恋确认: z.boolean().prefault(false),
+    情绪: z.string().transform(normalizeTansangsangEmotion).prefault('委屈'),
+    在场: z.boolean().prefault(false),
+    位置: tansangsangLocationField,
+    _战力: z.coerce.number().transform(v => Math.max(10, Math.min(100, Math.round(v)))).prefault(TANSANGSANG_COMBAT_POWER),
+    心声: z.string().trim().refine(s => !/\s/u.test(s) && Array.from(s).length >= 10 && Array.from(s).length <= 30, '心声必须为10至30个字符，不能包含空白').prefault('谁哭了!本小姐明天就要回喵星…炖蛋不准给白面馒头!'),
+  }).prefault({}).transform(data => ({
+    ...data,
+    在场: data.已入园 ? data.在场 : false,
+    $阶段: tansangsangStageOf(data.融化度, data.爱恋确认),
   })),
   名册: z.record(z.string().trim().min(1), RosterMemberSchema).prefault(DEFAULT_INITIAL_ROSTER),
   // Ephemeral write-back channel for city-dispatched heteromorph updates; pruned after merging into chat archive.

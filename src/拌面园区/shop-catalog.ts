@@ -18,10 +18,11 @@ export const DAILY_INCOME_BY_FIT: Record<DispatchFitTier, number> = {
   摸鱼工作: 40,
 };
 
-export type ShopCategory = '专属换装' | '斗兽场机关' | '专属防护' | '调教互动' | '美食照护';
+export type ShopCategory = '专属换装' | '个人装备' | '斗兽场机关' | '专属防护' | '调教互动' | '美食照护';
 
 export const SHOP_CATEGORIES: readonly ShopCategory[] = [
   '专属换装',
+  '个人装备',
   '斗兽场机关',
   '专属防护',
   '调教互动',
@@ -82,8 +83,9 @@ function meee(file: string): string {
 }
 
 /**
- * Full Banmian Park Utopia Shop Catalog (35 items total):
+ * Full Banmian Park Utopia Shop Catalog (41 items total):
  * - 14 unlockable heroine outfits (67 verified HTTP 200 images: 1 Lvqingqing combat armor + 1 Wu Tiantian tactical armor + 12 Wu Tiantian outfits)
+ * - 6 user personal high-tech gadgets (dimensional storage bracelet, translator earpiece, etc.)
  * - 6 arena tactical hazards
  * - 5 paired protective gears
  * - 5 training & intimate toys
@@ -484,7 +486,63 @@ export const SHOP_CATALOG: readonly ShopItemSpec[] = [
     },
   },
 
-  // ===== 2. 斗兽场机关（6 件）=====
+  // ===== 2. 个人装备（6 件，给 {{user}} 随身佩戴的 2099 乌托邦黑科技，去喵星探险极佳）=====
+  {
+    id: 'user_storage_bracelet',
+    name: '次元储物手环',
+    category: '个人装备',
+    price: 700,
+    pairHint: '随身保鲜空间 · 喵星神装',
+    summary: '2099 折叠空间腕带，内置超大恒温保鲜仓；外出逛街或去喵星打猎时可随时凭空掏出热乎罐头、小鱼干、烤肉、替洗衣裙与各类道具。',
+    aiHint: '{{user}}佩戴次元储物手环，可随时凭空取出海量恒温保鲜零食、热饭、替洗衣物与随身道具（去喵星收买野生异种娘极佳）',
+  },
+  {
+    id: 'user_translator_earpiece',
+    name: '星际同声翻译耳钉',
+    category: '个人装备',
+    price: 500,
+    pairHint: '听懂异星语与炸毛低语',
+    summary: '轻巧隐形微晶耳钉，实时互译地球语与异种星球中世纪方言及兽族呜咽语调；听懂废墟小猫娘炸毛骂街的每句小声嘟囔。',
+    aiHint: '{{user}}佩戴星际同声翻译耳钉，能无障碍听懂异星方言与野生异种娘的炸毛嘟囔并顺畅安抚交流',
+  },
+  {
+    id: 'user_nano_cleaner',
+    name: '便携纳米香氛净身雾化器',
+    category: '个人装备',
+    price: 500,
+    pairHint: '野外无水洗猫 · 秒变蓬松',
+    summary: '掌心大小的无水纳米清洁仪，轻喷暖雾数秒去污除尘并留淡雅奶香；在喵星废墟当场把灰扑扑的小病猫洗得香喷喷、毛发蓬松。',
+    aiHint: '{{user}}随身备有便携纳米香氛净身雾化器，可在废墟或野外无水瞬间将脏兮兮的异种娘洗净留香、吹松毛发',
+  },
+  {
+    id: 'user_bio_visor',
+    name: '全息生命扫描单片镜',
+    category: '个人装备',
+    price: 600,
+    pairHint: '废墟寻猫 · 潜质体检',
+    summary: '轻若无物的战术光学镜片，一键透视断壁热源锁定藏匿的野生异种娘，并评估其营养缺口、健康状况与隐藏体能潜质。',
+    aiHint: '{{user}}佩戴全息生命扫描单片镜，可在废墟迅速锁定藏匿的野生异种娘并查看健康与潜质',
+  },
+  {
+    id: 'user_warm_cloak',
+    name: '恒温隐匿力场披风',
+    category: '个人装备',
+    price: 600,
+    pairHint: '收敛气息 · 暖怀抱猫',
+    summary: '防风防尘的乌托邦轻质智能斗篷，可收敛陌生气息悄然接近胆小猎物，也能一键升温把冻得发抖的小猫娘整只裹进暖烘烘的怀里。',
+    aiHint: '{{user}}身穿恒温隐匿力场披风，可收敛气息接近胆小野生异种娘，也能将怕冷的小姑娘裹进温暖斗篷里抱回',
+  },
+  {
+    id: 'user_portal_beacon',
+    name: '双频折叠传送门锚点仪',
+    category: '个人装备',
+    price: 800,
+    pairHint: '宽幅稳态传送 · 零眩晕',
+    summary: '高功率便携空间信标，可将跨星传送门展开得宽阔平稳、消除空间跃迁晕眩；无论怀里抱着新拐来的小猫娘还是带全员远征都能从容往返。',
+    aiHint: '{{user}}装备高功率双频折叠传送门锚点仪，可在喵星任意地点瞬开平稳零眩晕的高科技传送门从容带人往返',
+  },
+
+  // ===== 3. 斗兽场机关（6 件）=====
   {
     id: 'arena_water_cannon',
     name: '高压脉冲水枪模块',

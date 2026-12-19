@@ -6,14 +6,19 @@ defineProps<{ emotion: AnyEmotion }>();
 const emojiByEmotion = {
   平静: '😌',
   开心: '😄',
-  发情: '😍',
-  沉溺快感: '🥵',
+  得意坏笑: '😏',
+  害羞: '😳',
+  傲娇: '😤',
   生气: '😠',
   暴怒: '🤬',
-  吃醋: '😤',
+  吃醋: '😒',
   委屈: '🥺',
   无语: '😑',
-  害羞: '😳',
+  发情: '😍',
+  得意忘形: '😆',
+  挑衅: '😈',
+  沉溺快感: '🥵',
+  深爱依恋: '🥰',
 } as const satisfies Record<AnyEmotion, string>;
 </script>
 

@@ -4,6 +4,10 @@ import { computed } from 'vue';
 const props = defineProps<{
   value: number;
   stage: string;
+  label?: string;
+  stageLabels?: readonly [string, string, string, string];
+  fillGradient?: string;
+  hintBadge?: string;
   pendingThreshold?: number | null;
   lockStatus?: 'none' | 'waiting_prereq' | 'ready';
   lockLabel?: string;
@@ -11,8 +15,15 @@ const props = defineProps<{
 
 const MAX = 300;
 const THRESHOLDS = [90, 180, 270];
+const DEFAULT_STAGES: readonly [string, string, string, string] = ['宠物期', '暧昧期', '恋爱期', '妻子期'];
 
+const meterLabel = computed(() => props.label || '塑形度');
+const marks = computed(() => props.stageLabels ?? DEFAULT_STAGES);
 const fill_width = computed(() => `${Math.min(100, (props.value / MAX) * 100)}%`);
+const fillStyle = computed(() => ({
+  width: fill_width.value,
+  ...(props.fillGradient ? { background: props.fillGradient } : {}),
+}));
 const isWaitingPrereq = computed(() => props.lockStatus === 'waiting_prereq' && props.pendingThreshold != null);
 const isReadyLock = computed(() => props.lockStatus !== 'waiting_prereq' && props.pendingThreshold != null);
 const shownLockLabel = computed(() => props.lockLabel || (isWaitingPrereq.value ? '待确认爱恋' : '待突破'));
@@ -24,8 +35,14 @@ const shownLockLabel = computed(() => props.lockLabel || (isWaitingPrereq.value 
     :class="{ 'has-lock': isReadyLock, 'has-prereq': isWaitingPrereq }"
   >
     <div class="meter-head">
-      <span class="card-label">塑形度</span>
+      <span class="card-label">{{ meterLabel }}</span>
       <span class="meter-right">
+        <span v-if="hintBadge && pendingThreshold == null" class="hint-pill">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2v12M3 5l10 6M13 5L3 11" />
+          </svg>
+          <span>{{ hintBadge }}</span>
+        </span>
         <span
           v-if="pendingThreshold != null"
           class="lock-pill"
@@ -63,7 +80,7 @@ const shownLockLabel = computed(() => props.lockLabel || (isWaitingPrereq.value 
     </div>
 
     <div class="bar-container">
-      <div class="bar-fill" :style="{ width: fill_width }">
+      <div class="bar-fill" :style="fillStyle">
         <span class="bar-shimmer"></span>
       </div>
       <span
@@ -87,10 +104,7 @@ const shownLockLabel = computed(() => props.lockLabel || (isWaitingPrereq.value 
       <span>300</span>
     </div>
     <div class="bar-marks">
-      <span :class="{ active: stage === '宠物期' }">宠物期</span>
-      <span :class="{ active: stage === '暧昧期' }">暧昧期</span>
-      <span :class="{ active: stage === '恋爱期' }">恋爱期</span>
-      <span :class="{ active: stage === '妻子期' }">妻子期</span>
+      <span v-for="mark in marks" :key="mark" :class="{ active: stage === mark }">{{ mark }}</span>
     </div>
   </section>
 </template>
@@ -155,6 +169,25 @@ const shownLockLabel = computed(() => props.lockLabel || (isWaitingPrereq.value 
   animation: prereq-glow 2.6s ease-in-out infinite;
 }
 .lock-pill svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+.hint-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 231, 183, 0.36);
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+.hint-pill svg {
   width: 11px;
   height: 11px;
   flex-shrink: 0;

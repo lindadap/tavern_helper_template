@@ -1,16 +1,21 @@
 import {
   BATTLE_IDLE_SHUTOFF_TURNS,
-  isCityLocation,
+  isAwayLocation,
   normalizeMapLocation,
+  normalizeTansangsangEmotion,
   normalizeWutiantianEmotion,
   NUTRITION_STAGES,
   nutritionStageOf,
   obedienceStageOf,
   pickLvqingqingLocation,
   pickNpcLocation,
+  pickTansangsangLocation,
   pickWutiantianLocation,
+  settleTansangsangMelting,
   settleWutiantianNutrition,
   stageOf,
+  TANSANGSANG_CONFIRMED_FLOOR,
+  tansangsangStageOf,
   TIME_SLOTS,
   trustStageOf,
   type NutritionStage,
@@ -20,6 +25,7 @@ import {
 import {
   clampHeroineProgressWithLocks,
   resolveLvqingqingStage,
+  resolveTansangsangStage,
   type StoryMilestonesMap,
 } from '../../story-milestones';
 
@@ -29,6 +35,19 @@ export function clampShapingChange(previous: number, proposed: number) {
 
 export function clampNutritionChange(previous: number, proposed: number) {
   return Math.max(0, Math.min(200, Math.round(Math.max(previous - 25, Math.min(previous + 30, proposed)))));
+}
+
+/**
+ * Two-regime per-turn melting clamp for Tan Sangsang:
+ * - Before love confirmation: steady [-5, +7] progression across stages 1..3 (0..270).
+ * - After love confirmation: [0, +20] coaxing & heartwarming (+10 coax, +20 heart-melting) with hard floor 90.
+ */
+export function clampTansangsangMeltingChange(previous: number, proposed: number, confirmed = false) {
+  if (confirmed) {
+    const clamped = Math.max(previous, Math.min(previous + 20, proposed));
+    return Math.max(TANSANGSANG_CONFIRMED_FLOOR, Math.min(300, Math.round(clamped)));
+  }
+  return Math.max(0, Math.min(300, Math.round(Math.max(previous - 5, Math.min(previous + 7, proposed)))));
 }
 
 function asNutritionStage(raw: unknown, fallbackValue: number): NutritionStage {
@@ -192,6 +211,73 @@ export function applyPostUpdateRules(
     }
   }
 
+  // 1c. Tan Sangsang two-regime melting clamp (pre-love: [-5, +7] no cooling; post-love: [0, +20], -30/day cooling, floor 90)
+  const tss = nextStat.谭丧丧;
+  const prevTss = prevStat?.谭丧丧;
+  if (tss && typeof tss === 'object') {
+    if (tss.已入园 !== true) {
+      tss.已入园 = false;
+      tss.在场 = false;
+      const lockedMelt = Number.isFinite(Number(prevTss?.融化度))
+        ? Math.max(0, Math.min(300, Math.round(Number(prevTss.融化度))))
+        : Number.isFinite(Number(tss.融化度))
+          ? Math.max(0, Math.min(300, Math.round(Number(tss.融化度))))
+          : 20;
+      tss.融化度 = lockedMelt;
+      tss.爱恋确认 = prevTss?.爱恋确认 === true ? true : false;
+      tss.$阶段 = tansangsangStageOf(lockedMelt, tss.爱恋确认 === true);
+    } else {
+      // Preserve love confirmation permanently once unlocked so 傲娇娇娇 can be entered & exited freely across 270.
+      const prevConfirmed = prevTss?.爱恋确认 === true;
+      const isConfirmed = prevConfirmed || tss.爱恋确认 === true;
+      if (isConfirmed) {
+        tss.爱恋确认 = true;
+      }
+
+      const beforeMelt = Number(prevTss?.融化度);
+      const prevJoined = prevTss?.已入园 === true;
+      let workingMelt = Number.isFinite(Number(tss.融化度))
+        ? Math.max(0, Math.min(300, Math.round(Number(tss.融化度))))
+        : Number.isFinite(beforeMelt)
+          ? Math.max(0, Math.min(300, Math.round(beforeMelt)))
+          : 20;
+      if (prevJoined && Number.isFinite(beforeMelt) && Number.isFinite(Number(tss.融化度))) {
+        workingMelt = Math.round(
+          clampHeroineProgressWithLocks(
+            '谭丧丧',
+            beforeMelt,
+            Number(tss.融化度),
+            unlockedMilestones,
+            milestoneCtx,
+            prevConfirmed
+              ? { maxDown: 0, maxUp: 20, min: TANSANGSANG_CONFIRMED_FLOOR, max: 300 }
+              : { maxDown: 5, maxUp: 7, min: 0, max: 300 },
+          ),
+        );
+      }
+      // Natural sugar cooling ONLY after love confirmation: -30/day, hard floor at 90 (never drops out of stage 2 傲傲娇娇).
+      if (isConfirmed && daysElapsed > 0) {
+        workingMelt = settleTansangsangMelting(workingMelt, daysElapsed, true);
+      }
+      if (isConfirmed && workingMelt < TANSANGSANG_CONFIRMED_FLOOR) {
+        workingMelt = TANSANGSANG_CONFIRMED_FLOOR;
+      }
+      tss.融化度 = workingMelt;
+      tss.$阶段 = resolveTansangsangStage(
+        workingMelt,
+        isConfirmed,
+        unlockedMilestones,
+        milestoneCtx,
+      );
+    }
+    if (typeof tss.情绪 === 'string') {
+      tss.情绪 = normalizeTansangsangEmotion(tss.情绪);
+    }
+    if (typeof tss.位置 === 'string') {
+      tss.位置 = normalizeMapLocation(tss.位置);
+    }
+  }
+
   // 2. Roster obedience/trust clamps & stage derivation
   const roster = nextStat.名册 as Record<string, Record<string, any>> | undefined;
   const prevRoster = (prevStat?.名册 as Record<string, Record<string, any>> | undefined) ?? {};
@@ -285,10 +371,10 @@ export function applyPostUpdateRules(
       const currLqqLoc = typeof heroine.位置 === 'string' ? normalizeMapLocation(heroine.位置) : '训练场/斗兽场';
       const aiMovedHeroine = prevLqqLoc !== undefined && prevLqqLoc !== currLqqLoc;
       const activelyWithPlayer = !dayAdvanced && heroine.在场 === true && currLqqLoc === playerLoc;
-      const accompanyingInCity = !dayAdvanced && isCityLocation(currLqqLoc) && currLqqLoc === playerLoc;
+      const accompanyingAway = !dayAdvanced && isAwayLocation(currLqqLoc) && currLqqLoc === playerLoc;
       const inTrainingRoom = !dayAdvanced && currLqqLoc === '调教室';
 
-      if (!aiMovedHeroine && !activelyWithPlayer && !accompanyingInCity && !inTrainingRoom) {
+      if (!aiMovedHeroine && !activelyWithPlayer && !accompanyingAway && !inTrainingRoom) {
         const stage =
           typeof heroine.$阶段 === 'string'
             ? heroine.$阶段
@@ -303,11 +389,29 @@ export function applyPostUpdateRules(
       const currWttLoc = typeof wtt.位置 === 'string' ? normalizeMapLocation(wtt.位置) : '医疗室';
       const aiMovedWtt = prevWttLoc !== undefined && prevWttLoc !== currWttLoc;
       const activelyWithPlayer = !dayAdvanced && wtt.在场 === true && currWttLoc === playerLoc;
-      const accompanyingInCity = !dayAdvanced && isCityLocation(currWttLoc) && currWttLoc === playerLoc;
+      const accompanyingAway = !dayAdvanced && isAwayLocation(currWttLoc) && currWttLoc === playerLoc;
       const inTrainingRoom = !dayAdvanced && currWttLoc === '调教室';
 
-      if (!aiMovedWtt && !activelyWithPlayer && !accompanyingInCity && !inTrainingRoom) {
+      if (!aiMovedWtt && !activelyWithPlayer && !accompanyingAway && !inTrainingRoom) {
         wtt.位置 = pickWutiantianLocation(nextSlot, rng);
+      }
+    }
+
+    // Tan Sangsang auto-schedule (only after she has joined the park; never auto-enters 调教室)
+    if (tss && typeof tss === 'object' && tss.已入园 === true) {
+      const prevTssLoc = typeof prevTss?.位置 === 'string' ? normalizeMapLocation(prevTss.位置) : undefined;
+      const currTssLoc = typeof tss.位置 === 'string' ? normalizeMapLocation(tss.位置) : '异种娘宿舍';
+      const aiMovedTss = prevTssLoc !== undefined && prevTssLoc !== currTssLoc;
+      const activelyWithPlayer = !dayAdvanced && tss.在场 === true && currTssLoc === playerLoc;
+      const accompanyingAway = !dayAdvanced && isAwayLocation(currTssLoc) && currTssLoc === playerLoc;
+      const inTrainingRoom = !dayAdvanced && currTssLoc === '调教室';
+
+      if (!aiMovedTss && !activelyWithPlayer && !accompanyingAway && !inTrainingRoom) {
+        const stage =
+          typeof tss.$阶段 === 'string'
+            ? tss.$阶段
+            : tansangsangStageOf(Number(tss.融化度) || 0, tss.爱恋确认 === true);
+        tss.位置 = pickTansangsangLocation(stage, nextSlot, rng);
       }
     }
 
@@ -317,7 +421,7 @@ export function applyPostUpdateRules(
         if (!member || typeof member !== 'object') continue;
         const currLoc = typeof member.位置 === 'string' ? normalizeMapLocation(member.位置) : '调教室';
         if (currLoc === '调教室') continue;
-        if (!dayAdvanced && isCityLocation(currLoc) && currLoc === playerLoc) continue;
+        if (!dayAdvanced && isAwayLocation(currLoc) && currLoc === playerLoc) continue;
 
         const prevMember = prevRoster[name];
         const prevLoc = typeof prevMember?.位置 === 'string' ? normalizeMapLocation(prevMember.位置) : undefined;

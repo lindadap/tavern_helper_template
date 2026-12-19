@@ -1,8 +1,10 @@
 import {
   stageOf,
+  tansangsangStageOf,
   type AnyEmotion,
   type CompanyLocation,
   type NutritionStage,
+  type TansangsangStage,
   type TimeSlot,
 } from './schema';
 import type { FameRewardRange } from './park-fame';
@@ -14,7 +16,9 @@ export type HeroineEmotion = AnyEmotion;
 export interface StoryMilestoneAfterPatch {
   /** Progress value set after completion for Lvqingqing shaping milestones. */
   shapingAfter?: number;
-  /** True for heroines joining the park via this milestone (e.g. Wu Tiantian Day 7+). */
+  /** Progress value set after completion for Tan Sangsang melting milestones. */
+  meltingAfter?: number;
+  /** True for heroines joining the park via this milestone (e.g. Wu Tiantian Day 7+, Tan Sangsang Day 12+). */
   joinHeroine?: boolean;
   nutritionAfter?: number;
   settledStageAfter?: NutritionStage;
@@ -36,10 +40,13 @@ export interface StoryMilestoneMeta {
    * - 'progress': gates shaping thresholds (Lvqingqing 90/180/270)
    * - 'day_join': triggers when day >= minDay and heroine has not yet joined
    * - 'heroine_story': triggers when joined heroine has spent >= minDaysInPark days in park and matches requiredStage
+   * - 'meow_first_visit': triggers automatically on the player's first portal departure to Meow Planet
    */
-  triggerKind?: 'progress' | 'day_join' | 'heroine_story';
+  triggerKind?: 'progress' | 'day_join' | 'heroine_story' | 'meow_first_visit';
   /** Minimum calendar day required for 'day_join' milestones (triggers on any day >= minDay so +5 day skips never miss). */
   minDay?: number;
+  /** Optional prerequisite: requires Wu Tiantian to have already joined the park (prevents continuity conflict in arrival prose). */
+  requiresWttJoined?: boolean;
   /** Minimum elapsed days since the heroine joined the park for 'heroine_story' milestones. */
   minDaysInPark?: number;
   /** Required settled nutrition stage for 'heroine_story' milestones. */
@@ -257,6 +264,37 @@ export const STORY_MILESTONES: readonly StoryMilestoneMeta[] = [
       voice: '被窝捂得好暖和,王子殿下今晚要一直抱着恬恬睡哦!',
     },
   },
+  {
+    id: 'tss_join_meow',
+    heroineId: '谭丧丧',
+    heroineName: '谭丧丧',
+    triggerKind: 'meow_first_visit',
+    priority: 25,
+    threshold: 1,
+    fromStage: '未入园',
+    toStage: '傲傲傲娇',
+    stageBadgeLabel: '首次探索喵星 · 新成员入园',
+    title: '占山为王的糖画小虎与混合双打',
+    teaser: '首次开启传送门踏入喵星废墟城堡外，你一眼撞见二楼破窗框上叉腰霸占他人石屋的薄荷色短发猫娘——拎回园区，等待她的却是一场眼神变清澈的迎新礼。',
+    mode: 'script',
+    fameReward: {
+      min: 24,
+      max: 34,
+      publicEffect: 'private',
+      reason: '首次跨星探索喵星废墟便随手擒回作威作福的野生猫娘并迅速驯服，园区实力再添一笔谈资',
+    },
+    after: {
+      joinHeroine: true,
+      meltingAfter: 20,
+      dayDelta: 0,
+      timeSlot: '夜晚',
+      playerLocation: '异种娘宿舍',
+      heroineLocation: '异种娘宿舍',
+      heroinePresent: true,
+      emotion: '委屈',
+      voice: '谁哭了!本小姐明天就要回喵星…炖蛋不准给白面馒头!',
+    },
+  },
 ];
 
 export const STORY_MILESTONE_BY_ID: Record<string, StoryMilestoneMeta> = Object.fromEntries(
@@ -399,6 +437,7 @@ export function getPendingDayJoinMilestones(
   wutiantianJoined: boolean,
   milestones: StoryMilestonesMap,
   ctx: MilestoneViewContext = {},
+  tansangsangJoined = false,
 ): StoryMilestoneMeta[] {
   if (!Number.isFinite(currentDay)) return [];
   const out: StoryMilestoneMeta[] = [];
@@ -406,11 +445,27 @@ export function getPendingDayJoinMilestones(
     if (item.triggerKind !== 'day_join') continue;
     const minDay = item.minDay ?? item.threshold;
     if (currentDay < minDay) continue;
+    if (item.requiresWttJoined && !wutiantianJoined) continue;
     if (item.heroineId === '吴恬恬' && wutiantianJoined) continue;
+    if (item.heroineId === '谭丧丧' && tansangsangJoined) continue;
     if (isMilestoneUnlocked(item.id, milestones, ctx)) continue;
     out.push(item);
   }
   return out;
+}
+
+export function getPendingMeowFirstVisitMilestone(
+  tansangsangJoined: boolean,
+  milestones: StoryMilestonesMap,
+  ctx: MilestoneViewContext = {},
+): StoryMilestoneMeta | null {
+  if (tansangsangJoined) return null;
+  for (const item of STORY_MILESTONES) {
+    if (item.triggerKind !== 'meow_first_visit') continue;
+    if (isMilestoneUnlocked(item.id, milestones, ctx)) continue;
+    return item;
+  }
+  return null;
 }
 
 /**
@@ -515,6 +570,23 @@ export function resolveLvqingqingStage(
     return lock.milestone.fromStage as '宠物期' | '暧昧期' | '恋爱期' | '妻子期';
   }
   return stageOf(shaping, confirmed);
+}
+
+/**
+ * Computes effective stage for Tan Sangsang, holding her in `fromStage` while she is
+ * locked at any configured breakthrough threshold (ready for future 90/180/270 stories).
+ */
+export function resolveTansangsangStage(
+  melting: number,
+  confirmed: boolean,
+  milestones: StoryMilestonesMap,
+  ctx: MilestoneViewContext = {},
+): TansangsangStage {
+  const lock = getHeroineLockState('谭丧丧', melting, confirmed, milestones, ctx);
+  if (lock.milestone) {
+    return lock.milestone.fromStage as TansangsangStage;
+  }
+  return tansangsangStageOf(melting, confirmed);
 }
 
 export function createPresetMilestonesForLvqingqing(shaping: number, day = 18): StoryMilestonesMap {

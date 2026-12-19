@@ -2,6 +2,7 @@ import {
   LVQINGQING_COMBAT_POWER,
   ROSTER_SOFT_CAP,
   Schema,
+  TANSANGSANG_COMBAT_POWER,
   WUTIANTIAN_COMBAT_POWER,
   wutiantianCombatBonusOf,
 } from '../../schema';
@@ -25,6 +26,19 @@ export function stageBonusOf(stage: Schema['吕青青']['$阶段']): { stageInde
     case '恋爱期':
       return { stageIndex: 3, bonus: 3 };
     case '妻子期':
+      return { stageIndex: 4, bonus: 4 };
+  }
+}
+
+export function tansangsangStageBonusOf(stage: Schema['谭丧丧']['$阶段']): { stageIndex: number; bonus: number } {
+  switch (stage) {
+    case '傲傲傲娇':
+      return { stageIndex: 1, bonus: 1 };
+    case '傲傲娇娇':
+      return { stageIndex: 2, bonus: 2 };
+    case '傲娇娇':
+      return { stageIndex: 3, bonus: 3 };
+    case '傲娇娇娇':
       return { stageIndex: 4, bonus: 4 };
   }
 }
@@ -71,6 +85,17 @@ export function buildArenaBattlePrompt(
       `- 吴恬恬（核心主角·平时隐藏实力、擅近身锁技）：隐藏战力 ${wttPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${diffText}；当前为「${wttStage}」体态阶段 → 阶段加值 +${wttBonus}（综合固定修正 ${totalText}）。`,
     );
   }
+  if (data.谭丧丧.已入园 && (userAction.includes('谭丧丧') || userAction.includes('丧丧'))) {
+    const tssPower = data.谭丧丧._战力 ?? TANSANGSANG_COMBAT_POWER;
+    const diff = powerDiffModifier(tssPower, opponent.combatPower);
+    const diffText = diff >= 0 ? `+${diff}` : `${diff}`;
+    const tssStageInfo = tansangsangStageBonusOf(data.谭丧丧.$阶段);
+    const totalMod = diff + tssStageInfo.bonus;
+    const totalText = totalMod >= 0 ? `+${totalMod}` : `${totalMod}`;
+    allyLines.push(
+      `- 谭丧丧（核心主角·嘴硬身软、骨架底子不差但遇强容易发怂）：隐藏战力 ${tssPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${diffText}；当前为第${tssStageInfo.stageIndex}阶段「${data.谭丧丧.$阶段}」→ 阶段加值 +${tssStageInfo.bonus}（综合固定修正 ${totalText}）。`,
+    );
+  }
 
   for (const [name, member] of Object.entries(data.名册)) {
     if (userAction.includes(name)) {
@@ -96,6 +121,15 @@ export function buildArenaBattlePrompt(
       const wttBonus = wutiantianCombatBonusOf(wttStage);
       allyLines.push(
         `- 若安排吴恬恬出战参考：隐藏战力 ${wttPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${wDiffText}；当前为「${wttStage}」体态阶段 → 阶段加值 +${wttBonus}。`,
+      );
+    }
+    if (data.谭丧丧.已入园) {
+      const tssPower = data.谭丧丧._战力 ?? TANSANGSANG_COMBAT_POWER;
+      const tDiff = powerDiffModifier(tssPower, opponent.combatPower);
+      const tDiffText = tDiff >= 0 ? `+${tDiff}` : `${tDiff}`;
+      const tssStageInfo = tansangsangStageBonusOf(data.谭丧丧.$阶段);
+      allyLines.push(
+        `- 若安排谭丧丧出战参考：隐藏战力 ${tssPower} vs 对手 ${opponent.combatPower} → 战力差加值 ${tDiffText}；当前为第${tssStageInfo.stageIndex}阶段「${data.谭丧丧.$阶段}」→ 阶段加值 +${tssStageInfo.bonus}。`,
       );
     }
     for (const [name, member] of Object.entries(data.名册)) {
