@@ -3,7 +3,7 @@ import {
   type MilestoneViewContext,
   type StoryMilestonesMap,
 } from './story-milestones';
-import type { MapLocation, NutritionStage, Schema } from './schema';
+import type { MapLocation, NutritionStage, Schema, TansangsangStage } from './schema';
 
 export const CG_GALLERY_KEY = 'banmian_cg_gallery';
 export const CG_GLOBAL_STORAGE_KEY = 'banmian_cg_global_v1';
@@ -17,7 +17,7 @@ export const CG_HOST_BASES = {
 } as const;
 
 export type CgHostKey = keyof typeof CG_HOST_BASES;
-export type CgHeroineGroup = '吕青青' | '吴恬恬' | '双人' | '园区通用';
+export type CgHeroineGroup = '吕青青' | '吴恬恬' | '谭丧丧' | '双人' | '园区通用';
 export type CgCategory = '专属剧情' | '日常插图' | '亲密互动';
 export type CgTriggerMode = 'milestone' | 'prose_auto' | 'stat_derived';
 
@@ -33,15 +33,22 @@ export interface CgGateRule {
   requiresLqqConfirmed?: boolean;
   /** Wu Tiantian prerequisite thresholds (automatically requires 吴恬恬.已入园 === true). */
   requiresWttJoined?: boolean;
+  /** Strict body-stage lock (only used if explicitly needed). */
   wttStages?: readonly NutritionStage[];
+  /** Soft preference: matching body stage is sorted to the top of EJS prompt without hard-locking collection. */
+  preferredWttStages?: readonly NutritionStage[];
   minWttNutrition?: number;
+  /** Tan Sangsang prerequisite thresholds (automatically requires 谭丧丧.已入园 === true). */
+  requiresTssJoined?: boolean;
+  tssStages?: readonly TansangsangStage[];
+  minTssMelting?: number;
   /** Shared world/scene constraints. */
   minDay?: number;
   locations?: readonly MapLocation[];
   requiresBattle?: boolean;
   /**
    * Whether the heroine(s) must currently be on-stage for `prose_auto` EJS injection.
-   * Defaults to true for Lvqingqing / Wu Tiantian / 双人 entries (strictly 0-token when off-stage).
+   * Defaults to true for Lvqingqing / Wu Tiantian / 谭丧丧 / 双人 entries (strictly 0-token when off-stage).
    */
   requiresPresent?: boolean;
 }
@@ -146,10 +153,11 @@ export function normalizeCgUrlForMatch(rawUrl: string): string {
 
 /**
  * Single Source of Truth for ALL Banmian Park CGs & Prose Illustrations.
- * Currently contains 21 scene groups (52 verified HTTP 200 images):
+ * Currently contains 29 scene groups (81 verified HTTP 200 images):
  * - 3 exclusive story milestone CGs (3 images)
  * - 8 Lvqingqing intimate prose CG groups (18 images)
- * - 6 Wu Tiantian stage-locked intimate prose CG groups (20 images: 纤细 12 / 匀称 4 / 丰满 4)
+ * - 6 Wu Tiantian 2-tier body-locked intimate prose CG groups (20 images: 纤细/匀称 16 + 丰满/超重 4)
+ * - 8 Tan Sangsang intimate prose CG groups (29 images)
  * - 4 Dual-heroine (Lvqingqing & Wu Tiantian) intimate prose CG groups (11 images)
  */
 export const CG_CATALOG: readonly CgCatalogEntry[] = [
@@ -196,7 +204,7 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     },
   },
 
-  // ===== 吕青青 · 正文亲密插图（8 组 · 18 图）=====
+  // ===== 吕青青 · 正文亲密插图（8 组 · 18 图，宽松大类触发）=====
   {
     id: 'lqq_doggy_creampie',
     title: '后入·跪趴按床流精高潮',
@@ -206,8 +214,8 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('ORqR7h6.png'),
     variants: [meee('ORqR7h6.png'), meee('IBx9vi8.png')],
     isNsfw: true,
-    condText: '与吕青青在正文中触发跪趴按床后入至流精高潮时解锁',
-    sceneHint: '吕青青跪趴在床上被按住腰臀从背后猛烈后入至失神流精高潮',
+    condText: '与吕青青发生后入、从背后顶弄或内射流精时解锁',
+    sceneHint: '与吕青青进行任意后入、从背后进入、趴卧/跪趴顶弄或内射流精时（无需细节一致，后入即可）',
   },
   {
     id: 'lqq_standing_doggy_squirt',
@@ -218,8 +226,8 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('o0HQmI7.png'),
     variants: [meee('o0HQmI7.png'), meee('EE0ltQX.png'), meee('ZkKW7nX.png')],
     isNsfw: true,
-    condText: '与吕青青在正文中触发站立后入高举双臂并潮吹时解锁',
-    sceneHint: '吕青青站立被从后方抬高双臂顶弄后入至失控潮吹喷水',
+    condText: '与吕青青发生任意后入、扶腰顶弄或高潮潮吹时解锁',
+    sceneHint: '与吕青青进行任意后入、站立/抵墙亲热、扶腰背后顶弄或高潮潮吹喷水时（不必强求站立或举臂细节）',
   },
   {
     id: 'lqq_yogaball_oral_vibe',
@@ -230,8 +238,8 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('4tLZACS.png'),
     variants: [meee('4tLZACS.png'), meee('rzpWrY2.png')],
     isNsfw: true,
-    condText: '在正文中对吕青青进行瑜伽球口交与按摩棒阴蒂调教时解锁',
-    sceneHint: '吕青青伏在瑜伽球上口交侍奉、同时被按摩棒抵住阴蒂震动调教',
+    condText: '与吕青青进行口交侍奉或使用按摩棒/情趣玩具调教时解锁',
+    sceneHint: '吕青青进行任意口交含舔，或使用按摩棒/跳蛋等情趣玩具刺激调教时（满足口交或玩具任一项即可，无需瑜伽球）',
   },
   {
     id: 'lqq_kneel_lookup_tongue',
@@ -242,8 +250,8 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('wtWtdvt.png'),
     variants: [meee('wtWtdvt.png'), meee('xOJOeQD.png'), meee('bPa3bd1.png')],
     isNsfw: true,
-    condText: '与吕青青在正文中触发跪姿仰视吐舌承欢画面时解锁',
-    sceneHint: '吕青青跪在身前湿润仰视、微吐粉舌等待承欢或颜射特写',
+    condText: '让吕青青跪姿侍奉、口交仰视、吐舌承欢或颜射时解锁',
+    sceneHint: '吕青青跪在身前、仰头撒娇承欢、吐舌舔舐、口交或颜射特写时（满足任一项即可）',
   },
   {
     id: 'lqq_sit_masturbate_squirt',
@@ -254,8 +262,8 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('2MfeWtJ.png'),
     variants: [meee('2MfeWtJ.png')],
     isNsfw: true,
-    condText: '在正文中触发吕青青坐姿掰穴自慰至潮吹喷水时解锁',
-    sceneHint: '吕青青坐着分开双腿掰开私处自慰抚弄至潮吹喷水',
+    condText: '吕青青自慰、手指玩弄私处或高潮喷水时解锁',
+    sceneHint: '吕青青自己抚弄私处、命令她自慰、指交挑逗或高潮潮吹喷水时（不限坐卧姿势）',
   },
   {
     id: 'lqq_supine_masturbate_squirt',
@@ -266,8 +274,8 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('P99kIGP.png'),
     variants: [meee('P99kIGP.png'), meee('tRFFcrm.png')],
     isNsfw: true,
-    condText: '在正文中触发吕青青仰卧掰穴自慰至潮吹喷水时解锁',
-    sceneHint: '吕青青仰卧躺倒掰开私处自慰抚弄至高潮喷水潮吹',
+    condText: '吕青青躺倒自慰、指交爱抚或潮吹高潮时解锁',
+    sceneHint: '吕青青躺着被指交、自己揉弄敏感处、失神潮吹或喷水高潮时（不限具体姿势）',
   },
   {
     id: 'lqq_mspread_natural',
@@ -278,8 +286,8 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('mFSWC7C.png'),
     variants: [meee('mFSWC7C.png'), meee('uIRnDeO.png'), meee('DyXi5rl.png')],
     isNsfw: true,
-    condText: '在正文中让吕青青仰卧 M 字开腿展示自然私处时解锁',
-    sceneHint: '吕青青仰卧呈M字大开双腿羞耻展示私处（自然有毛状态）',
+    condText: '让吕青青分开双腿展示私处、裸体挑逗或检查身体时解锁',
+    sceneHint: '吕青青分开双腿/M字开腿、脱衣展示私处、撩裙勾引或接受私密检查时',
   },
   {
     id: 'lqq_mspread_shaved',
@@ -290,11 +298,11 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('LiWki4P.png'),
     variants: [meee('LiWki4P.png'), meee('dfekfUE.png')],
     isNsfw: true,
-    condText: '在正文中让去毛后的吕青青仰卧 M 字开腿展示私处时解锁',
-    sceneHint: '吕青青仰卧呈M字大开双腿羞耻展示光滑去毛后的白虎私处',
+    condText: '让吕青青开腿展示私处、修整剃毛或羞耻摆姿时解锁',
+    sceneHint: '吕青青张开双腿展示私处、提到光滑/去毛或主动敞腿诱惑时',
   },
 
-  // ===== 吴恬恬 · 纤细阶段正文亲密插图（4 组 · 12 图）=====
+  // ===== 吴恬恬 · 正文亲密插图（6 组 · 20 图：纤细/匀称互通，丰满/超重互通，同档内优先当前体型）=====
   {
     id: 'wtt_slim_suspended_doggy',
     title: '雌悬浮后入（纤细）',
@@ -304,11 +312,12 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('LE36qar.png'),
     variants: [meee('LE36qar.png')],
     isNsfw: true,
-    condText: '吴恬恬处于纤细阶段时，在正文中触发提起悬空后入解锁',
-    sceneHint: '纤细体态的吴恬恬被整个提起悬空架起双腿从后方顶弄后入',
+    condText: '吴恬恬处于纤细或匀称阶段时，与其发生任意后入或抱起从后进入时解锁',
+    sceneHint: '与吴恬恬进行任意后入、扶腰从背后进入或抱起悬空顶弄时（无需悬空细节，后入即可）',
     gate: {
       requiresWttJoined: true,
-      wttStages: ['纤细'],
+      wttStages: ['纤细', '匀称'],
+      preferredWttStages: ['纤细'],
     },
   },
   {
@@ -320,11 +329,12 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('UBrcYo4.png'),
     variants: [meee('UBrcYo4.png')],
     isNsfw: true,
-    condText: '吴恬恬处于纤细阶段时，在正文中触发仰卧按摩棒阴蒂调教解锁',
-    sceneHint: '纤细体态的吴恬恬仰卧弓起细腰被按摩棒抵住阴蒂震动调教',
+    condText: '吴恬恬处于纤细或匀称阶段时，用按摩棒/情趣玩具或手指挑逗她敏感处时解锁',
+    sceneHint: '用按摩棒/跳蛋等情趣玩具或手指爱抚刺激吴恬恬的敏感处、让她弓腰娇喘时',
     gate: {
       requiresWttJoined: true,
-      wttStages: ['纤细'],
+      wttStages: ['纤细', '匀称'],
+      preferredWttStages: ['纤细'],
     },
   },
   {
@@ -336,11 +346,12 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('2G2LmqS.png'),
     variants: [meee('2G2LmqS.png'), meee('ZkKo5Wq.png'), meee('GFRn9EA.png')],
     isNsfw: true,
-    condText: '吴恬恬处于纤细阶段时，在正文中触发趴伏后入并舔胸时解锁',
-    sceneHint: '纤细体态的吴恬恬趴伏着被从背后深入顶弄、同时俯身舔吻胸口',
+    condText: '吴恬恬处于纤细或匀称阶段时，趴伏后入、揉胸舔胸或深处顶弄时解锁',
+    sceneHint: '与吴恬恬进行任意后入、趴卧亲热、俯身舔胸揉胸或深入顶弄时',
     gate: {
       requiresWttJoined: true,
-      wttStages: ['纤细'],
+      wttStages: ['纤细', '匀称'],
+      preferredWttStages: ['纤细'],
     },
   },
   {
@@ -360,15 +371,14 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
       meee('XbrDfYE.png'),
     ],
     isNsfw: true,
-    condText: '吴恬恬处于纤细阶段时，在正文中触发面对面火车便当抱操舔胸解锁',
-    sceneHint: '将纤细轻巧的吴恬恬整个面对面抱起做火车便当抱操并含舔胸口',
+    condText: '吴恬恬处于纤细或匀称阶段时，面对面亲热、抱在怀里做或贴身舔胸时解锁',
+    sceneHint: '与吴恬恬面对面相拥亲热、抱起坐在怀里做（含火车便当/坐莲）或贴身舔吻胸口时',
     gate: {
       requiresWttJoined: true,
-      wttStages: ['纤细'],
+      wttStages: ['纤细', '匀称'],
+      preferredWttStages: ['纤细'],
     },
   },
-
-  // ===== 吴恬恬 · 匀称阶段正文亲密插图（1 组 · 4 图）=====
   {
     id: 'wtt_balanced_suspended_doggy',
     title: '雌悬浮后入（匀称）',
@@ -378,15 +388,14 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('F2Eyqa9.png'),
     variants: [meee('F2Eyqa9.png'), meee('f8dRR0D.png'), meee('w4YnVsR.png'), meee('QoJSp0I.png')],
     isNsfw: true,
-    condText: '吴恬恬处于匀称阶段时，在正文中触发提起悬空后入解锁',
-    sceneHint: '匀称体态的吴恬恬被整个提起悬空架着大腿后入顶弄',
+    condText: '吴恬恬处于纤细或匀称阶段时，与其发生任意后入或托腿顶弄时解锁',
+    sceneHint: '与吴恬恬进行任意后入、托起大腿从背后顶弄或激烈背后抽插时（后入即可）',
     gate: {
       requiresWttJoined: true,
-      wttStages: ['匀称'],
+      wttStages: ['纤细', '匀称'],
+      preferredWttStages: ['匀称'],
     },
   },
-
-  // ===== 吴恬恬 · 丰满阶段正文亲密插图（1 组 · 4 图）=====
   {
     id: 'wtt_plump_bent_doggy_squirt',
     title: '弯腰站立后入·潮吹（丰满）',
@@ -396,15 +405,161 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('2aZG4rg.png'),
     variants: [meee('2aZG4rg.png'), meee('8RuxTaE.png'), meee('nk2SiVL.png'), meee('CkRFwjX.png')],
     isNsfw: true,
-    condText: '吴恬恬处于丰满阶段时，在正文中触发弯腰扶地站立后入潮吹解锁',
-    sceneHint: '丰满体态的吴恬恬弯腰扶地高高撅起丰臀被站立后入顶弄至潮吹喷水',
+    condText: '吴恬恬处于丰满或超重阶段时，与其发生任意后入、扶腰弯腰顶弄或高潮潮吹时解锁',
+    sceneHint: '与吴恬恬进行任意后入、弯腰/站立背后顶弄或高潮潮吹喷水时（后入即可，丰满/超重共通）',
     gate: {
       requiresWttJoined: true,
-      wttStages: ['丰满'],
+      wttStages: ['丰满', '超重'],
+      preferredWttStages: ['丰满', '超重'],
     },
   },
 
-  // ===== 双人 · 吕青青 & 吴恬恬 正文亲密插图（4 组 · 11 图）=====
+  // ===== 谭丧丧 · 正文亲密与调教插图（8 组 · 29 图，宽松大类触发）=====
+  {
+    id: 'tss_naked_dogeza',
+    title: '全裸土下座谢罪',
+    heroine: '谭丧丧',
+    category: '亲密互动',
+    mode: 'prose_auto',
+    url: meee('oUAKppi.png'),
+    variants: [
+      meee('oUAKppi.png'),
+      meee('b29AOe9.png'),
+      meee('iFi0Ahr.png'),
+      meee('0ycxsNZ.png'),
+    ],
+    isNsfw: true,
+    condText: '谭丧丧入园后，让其全裸土下座、跪地谢罪认错或脱衣罚跪展示时解锁',
+    sceneHint: '谭丧丧全裸跪伏土下座、被罚脱光跪地低头谢罪认错、放工牌在身上羞耻摆姿或裸体顺从跪伏时（满足任一即可）',
+    gate: {
+      requiresTssJoined: true,
+    },
+  },
+  {
+    id: 'tss_missionary_ahegao',
+    title: '正常位·仰卧压制阿黑颜',
+    heroine: '谭丧丧',
+    category: '亲密互动',
+    mode: 'prose_auto',
+    url: meee('tsfKcSl.png'),
+    variants: [meee('tsfKcSl.png'), meee('qyxbx2I.png')],
+    isNsfw: true,
+    condText: '谭丧丧入园后，与其发生任意正常位、仰卧压制或正面抽插时解锁',
+    sceneHint: '与谭丧丧进行任意正常位、把她仰卧压在身下进入、按住肩腕抽插或正面做爱至吐舌发情时',
+    gate: {
+      requiresTssJoined: true,
+    },
+  },
+  {
+    id: 'tss_doggy_ahegao',
+    title: '后入位·跪趴按床阿黑颜',
+    heroine: '谭丧丧',
+    category: '亲密互动',
+    mode: 'prose_auto',
+    url: meee('AdNjgi4.png'),
+    variants: [meee('AdNjgi4.png'), meee('YuUBNgV.png'), meee('3gu6bzP.png')],
+    isNsfw: true,
+    condText: '谭丧丧入园后，与其发生任意后入、跪趴顶弄或拉起双臂背后进入时解锁',
+    sceneHint: '与谭丧丧进行任意后入、跪趴在床上、趴枕头或被反手拉起双臂从背后猛烈顶弄抽插时（后入即可）',
+    gate: {
+      requiresTssJoined: true,
+    },
+  },
+  {
+    id: 'tss_cowgirl_ahegao',
+    title: '骑乘位·女上位跨坐高潮',
+    heroine: '谭丧丧',
+    category: '亲密互动',
+    mode: 'prose_auto',
+    url: meee('AIfrvbZ.png'),
+    variants: [meee('AIfrvbZ.png'), meee('uIHZNVG.png')],
+    isNsfw: true,
+    condText: '谭丧丧入园后，与其发生任意骑乘位或女上位跨坐起伏时解锁',
+    sceneHint: '谭丧丧主动或被抱上来进行任意骑乘位、女上位跨坐、撑着胸口自己摇腰起伏至高潮时',
+    gate: {
+      requiresTssJoined: true,
+    },
+  },
+  {
+    id: 'tss_carry_bento_ahegao',
+    title: '抱操·凌空火车便当阿黑颜',
+    heroine: '谭丧丧',
+    category: '亲密互动',
+    mode: 'prose_auto',
+    url: meee('u1P7kRZ.png'),
+    variants: [
+      meee('u1P7kRZ.png'),
+      meee('llzcFQi.png'),
+      meee('YZ18X3Q.png'),
+      meee('w7irYq8.png'),
+    ],
+    isNsfw: true,
+    condText: '谭丧丧入园后，将其抱起站立做爱或面对面抱操（火车便当）时解锁',
+    sceneHint: '将谭丧丧整个抱起来做、站立抱操、火车便当凌空托举或环着脖子紧抱抽插时',
+    gate: {
+      requiresTssJoined: true,
+    },
+  },
+  {
+    id: 'tss_afterglow_peace_creampie',
+    title: '事后压脸·比耶掰穴流精',
+    heroine: '谭丧丧',
+    category: '亲密互动',
+    mode: 'prose_auto',
+    url: meee('pBsvEQL.png'),
+    variants: [meee('pBsvEQL.png'), meee('TqE7bP7.png'), meee('R1XcGt7.png')],
+    isNsfw: true,
+    condText: '谭丧丧入园后，内射流精、事后失神展示或肉棒压脸比耶时解锁',
+    sceneHint: '与谭丧丧亲热事后余韵、内射灌满流精、掰开私处展示、肉棒压脸或失神比耶时（满足内射事后/展示任一即可）',
+    gate: {
+      requiresTssJoined: true,
+    },
+  },
+  {
+    id: 'tss_bench_restraint_vibe',
+    title: '长凳拘束·按摩棒强制潮吹',
+    heroine: '谭丧丧',
+    category: '亲密互动',
+    mode: 'prose_auto',
+    url: meee('NVJ5EjF.png'),
+    variants: [
+      meee('NVJ5EjF.png'),
+      meee('bXjVULz.png'),
+      meee('MgFxcaL.png'),
+      meee('R6rLC65.png'),
+      meee('IRVNqkA.png'),
+      meee('hQdkoOp.png'),
+      meee('Y0VLpmu.png'),
+    ],
+    isNsfw: true,
+    condText: '谭丧丧入园后，对其进行束缚拘束或用按摩棒/玩具调教至潮吹时解锁',
+    sceneHint: '把谭丧丧捆绑/拘束在长凳或床上，或使用按摩棒/跳蛋等情趣玩具刺激调教至失神弓腰潮吹喷水时（满足束缚或玩具调教任一项即可）',
+    gate: {
+      requiresTssJoined: true,
+    },
+  },
+  {
+    id: 'tss_folded_gag_vibe',
+    title: '折叠束缚·口枷按摩棒潮吹',
+    heroine: '谭丧丧',
+    category: '亲密互动',
+    mode: 'prose_auto',
+    url: meee('vQPnHtz.png'),
+    variants: [
+      meee('vQPnHtz.png'),
+      meee('Yo74avW.png'),
+      meee('Ur5cBh6.png'),
+      meee('J5a659c.png'),
+    ],
+    isNsfw: true,
+    condText: '谭丧丧入园后，对其戴口枷、折叠/倒立捆绑或重度玩具调教潮吹时解锁',
+    sceneHint: '给谭丧丧戴口枷/口球、进行对折/倒立捆绑束缚，或在调教室重度束缚配合按摩棒调教至潮吹时（满足口枷或重度束缚调教任一项即可）',
+    gate: {
+      requiresTssJoined: true,
+    },
+  },
+
+  // ===== 双人 · 吕青青 & 吴恬恬 正文亲密插图（4 组 · 11 图：半身无锁，竖版按初始/纤细/匀称互通）=====
   {
     id: 'dual_half_lick_tailplay',
     title: '双猫趴伏舔胸与尾巴缠绕',
@@ -420,8 +575,8 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
       meee('f4c5rir.png'),
     ],
     isNsfw: true,
-    condText: '吕青青与吴恬恬同场时，触发双人趴伏舔胸并尾巴缠绕肉棒解锁',
-    sceneHint: '吕青青与吴恬恬双人趴伏一起舔吻胸口，并用蓬松猫尾缠绕摩擦肉棒（尾巴play）',
+    condText: '吕青青与吴恬恬同场亲热、尾巴挑逗或双人侍奉时解锁',
+    sceneHint: '吕青青与吴恬恬同场双人亲热、一起舔胸贴贴、用猫尾缠绕挑逗或 3P 侍奉时（满足任一即可）',
     gate: {
       requiresWttJoined: true,
     },
@@ -435,8 +590,8 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('KDW8H1Z.png'),
     variants: [meee('KDW8H1Z.png')],
     isNsfw: true,
-    condText: '吕青青与吴恬恬同场时，触发双人趴伏舔胸侍奉解锁',
-    sceneHint: '吕青青与吴恬恬双人趴伏在身前一起舔胸侍奉',
+    condText: '吕青青与吴恬恬同场双人侍奉、一起贴身服侍时解锁',
+    sceneHint: '吕青青与吴恬恬一起贴身服侍、双人舔胸、共同讨好或 3P 互动时',
     gate: {
       requiresWttJoined: true,
     },
@@ -450,11 +605,12 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('CR2MWtf.png'),
     variants: [meee('CR2MWtf.png'), meee('EH93OGc.png'), meee('wiWMiEb.png')],
     isNsfw: true,
-    condText: '吴恬恬处于初始或纤细阶段且双女主同场时，触发双人舔胸与尾巴侍奉解锁',
-    sceneHint: '吕青青与初始或纤细体态的吴恬恬双人贴身舔胸、并用猫尾缠绕夹磨肉棒侍奉',
+    condText: '吴恬恬处于初始、纤细或匀称阶段且双女主同场亲热、舔胸或尾巴侍奉时解锁',
+    sceneHint: '吕青青与吴恬恬同场双人贴身亲热、互帮舔胸、尾巴夹磨侍奉或 3P 时',
     gate: {
       requiresWttJoined: true,
-      wttStages: ['初始', '纤细'],
+      wttStages: ['初始', '纤细', '匀称'],
+      preferredWttStages: ['初始', '纤细'],
     },
   },
   {
@@ -466,11 +622,12 @@ export const CG_CATALOG: readonly CgCatalogEntry[] = [
     url: meee('qEL3AU9.png'),
     variants: [meee('qEL3AU9.png'), meee('7X03Vx4.png')],
     isNsfw: true,
-    condText: '吴恬恬处于匀称阶段且双女主同场时，触发青青舔胸+恬恬口交与尾巴侍奉解锁',
-    sceneHint: '双人侍奉时吕青青舔吻胸口、匀称体态的吴恬恬口交舔舐肉棒并配合猫尾缠绕',
+    condText: '吴恬恬处于纤细或匀称阶段且双女主同场双人侍奉、口交或 3P 亲热时解锁',
+    sceneHint: '吕青青与吴恬恬同场进行双人口交侍奉、一人舔胸一人含舔、尾巴缠绕或 3P 亲热时',
     gate: {
       requiresWttJoined: true,
-      wttStages: ['匀称'],
+      wttStages: ['纤细', '匀称'],
+      preferredWttStages: ['匀称'],
     },
   },
 ];
@@ -695,6 +852,15 @@ export function isCgGateSatisfied(
   }
   if (gate.wttStages && !gate.wttStages.includes(stat.吴恬恬.已结算阶段)) return false;
   if (gate.minWttNutrition !== undefined && stat.吴恬恬.养分值 < gate.minWttNutrition) return false;
+
+  if (
+    (gate.requiresTssJoined || gate.tssStages || gate.minTssMelting !== undefined) &&
+    !stat.谭丧丧.已入园
+  ) {
+    return false;
+  }
+  if (gate.tssStages && !gate.tssStages.includes(stat.谭丧丧.$阶段)) return false;
+  if (gate.minTssMelting !== undefined && stat.谭丧丧.融化度 < gate.minTssMelting) return false;
 
   if (gate.locations && !gate.locations.includes(stat.系统.玩家位置)) return false;
   if (gate.requiresBattle && !stat.系统.战斗中) return false;
